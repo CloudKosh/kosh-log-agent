@@ -1,7 +1,6 @@
 ﻿using Docker.DotNet;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-using RetroCoreFit;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -64,14 +63,14 @@ internal class ContainerLogger
                 // try three times...
                 RetryTask.Retry(() => 
 
-                    RequestBuilder
+                    this.client.Builder
                         .Put($"log/{id}/{r.Target.ToString()}")
                         .Body(new {
                             names,
                             data,
                             eof,
                             time,
-                        }).GetResponseAsync(this.client.HttpClient)
+                        }).ResponseAsText()
                 );
             }
             

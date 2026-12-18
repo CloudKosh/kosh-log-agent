@@ -14,7 +14,6 @@
 	  <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="10.0.16" />
 	  <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
 	  <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.1" />
-	  <PackageReference Include="NeuroSpeech.RetroCoreFit" Version="2.1.27" />
   </ItemGroup>
 
 </Project>

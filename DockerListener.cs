@@ -33,7 +33,7 @@ internal class DockerListener : BackgroundService
 
                 var systemInfo = await client.System.GetSystemInfoAsync();
 
-                pushClient.SetServerName(systemInfo.Name);
+                pushClient.SetHostName(systemInfo.Name);
 
                 while (!stoppingToken.IsCancellationRequested)
                 {

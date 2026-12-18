@@ -1,6 +1,5 @@
 ﻿using Docker.DotNet;
 using Docker.DotNet.Models;
-using RetroCoreFit;
 
 namespace DockerLogStoreAgent;
 
@@ -43,7 +42,7 @@ internal class StatLogger
                 try
                 {
 
-                    await RequestBuilder.Put("stats/" + container.ID)
+                    await this.client.Builder.Put("stats/" + container.ID)
                         .Body(new
                         {
                             id = container.ID,
@@ -67,7 +66,7 @@ internal class StatLogger
                             }),
                             processes = processList.Processes
                         })
-                        .GetResponseAsync(this.client.HttpClient);
+                        .ResponseAsText();
                 } catch (Exception ex)
                 {
                     System.Diagnostics.Debug.WriteLine(ex);
@@ -78,7 +77,7 @@ internal class StatLogger
             try
             {
                 var time = DateTime.UtcNow;
-                await RequestBuilder.Put("stats")
+                await this.client.Builder.Put("stats")
                     .Body(new
                     {
                         id = container.ID,
@@ -93,15 +92,8 @@ internal class StatLogger
                         totalMemory = systemInfo.MemTotal,
                         cpu = systemInfo.NCPU,
                         time,
-                        ports = container.Ports.Select((p) => new
-                        {
-                            @private = p.PrivatePort,
-                            @public = p.PublicPort,
-                            ip = p.IP,
-                            type = p.Type,
-                        }),
                     })
-                    .GetResponseAsync(this.client.HttpClient);
+                    .ResponseAsText();
             }
             catch (Exception ex)
             {

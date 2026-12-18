@@ -1,10 +1,10 @@
 ﻿using Docker.DotNet;
 using Docker.DotNet.Models;
 using Microsoft.AspNetCore.WebUtilities;
-using RetroCoreFit;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -12,8 +12,14 @@ namespace DockerLogStoreAgent;
 
 internal class PushClient
 {
-    public readonly HttpClient HttpClient;
-    private readonly RequestBuilder builder;
+    public RequestBuilder Builder { get; private set; }
+
+    private readonly string agentUrl;
+    private readonly HttpClient HttpClient;
+
+    private string serverID;
+
+    private string hostName;
 
     public PushClient()
     {
@@ -28,7 +34,7 @@ internal class PushClient
             var host = Env.GetRequired("LOG_STORE_HOST");
             accessKeyID = Env.GetRequired("LOG_STORE_ACCESS_KEY_ID");
             secretAccessKey = Env.GetRequired("LOG_STORE_SECRET_ACCESS_KEY");
-            var serverID = System.Environment.GetEnvironmentVariable("LOG_STORE_SERVER_ID");
+
 
             agentUrl = $"https://{host}/v1/api/servers/{serverID}";
         } else
@@ -41,11 +47,29 @@ internal class PushClient
             agentUrl = parsed.ToString();
         }
 
-        this.builder = RequestBuilder.New(agentUrl);
+        var hostName = System.Environment.GetEnvironmentVariable("LOG_STORE_SERVER_ID");
+
+        hostName = Dns.GetHostName();
+        if (string.IsNullOrEmpty(hostName))
+        {
+            hostName = Environment.MachineName;
+        }
+
+        this.hostName = hostName;
+
+        this.serverID = hostName;
+
+        this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
+            .Query("serverID", this.serverID)
+            .Query("hostName", this.hostName);
+        this.agentUrl = agentUrl;
+
     }
 
-    internal void SetServerName(string name)
+    internal void SetHostName(string name)
     {
-        
+        this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
+            .Query("serverID", this.serverID)
+            .Query("hostName", this.hostName);
     }
 }
