@@ -14,6 +14,22 @@ internal class StatLogger
         this.containerLogger = containerLogger;
     }
 
+    private string GetName(ContainerListResponse container)
+    {
+        var Labels = container.Labels;
+        var Names = container.Names;
+        var Id = container.ID;
+        if (Labels is not null &&
+                Labels.TryGetValue("com.docker.compose.project", out var project) &&
+                Labels.TryGetValue("com.docker.compose.service", out var service))
+        {
+            return $"{project}/{service}";
+        }
+        return Names.Count > 0
+                ? Names[0].TrimStart('/')
+                : Id[..12];
+    }
+
     internal async Task ReportContainerStatsAsync(SystemInfoResponse systemInfo, DockerClient client, CancellationToken stoppingToken)
     {
         // report ping
@@ -27,7 +43,9 @@ internal class StatLogger
         foreach (var container in list)
         {
 
-            containerLogger.StartLogging(client, container.ID, container.State, container.Names);
+            var containerName = GetName(container);
+
+            containerLogger.StartLogging(client, container.ID, container.State, containerName);
 
             if (container.State == "running")
             {
@@ -46,6 +64,7 @@ internal class StatLogger
                         .Body(new
                         {
                             id = container.ID,
+                            container = containerName,
                             names = container.Names,
                             state = container.State,
                             status = container.Status,

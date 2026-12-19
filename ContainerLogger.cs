@@ -22,7 +22,7 @@ internal class ContainerLogger
         this.logger = logger;
     }
 
-    internal void StartLogging(DockerClient client, string id, string state, IList<string> names)
+    internal void StartLogging(DockerClient client, string id, string state, string containerName)
     {
         var key = $"logger-task-{id}";
         Task.Run(() => cache.GetOrCreateAsync(key, async (k) =>
@@ -30,7 +30,7 @@ internal class ContainerLogger
             try
             {
                 k.SlidingExpiration = TimeSpan.FromHours(1);
-                await StartLoggingAsync(k, client, id, state, names);
+                await StartLoggingAsync(k, client, id, state, containerName);
                 cache.Remove(k.Key);
             }
             catch (Exception ex)
@@ -41,7 +41,7 @@ internal class ContainerLogger
         }));
     }
 
-    private async Task<string> StartLoggingAsync(ICacheEntry k, DockerClient client, string containerID, string state, IList<string> names)
+    private async Task<string> StartLoggingAsync(ICacheEntry k, DockerClient client, string containerID, string state, string containerName)
     {
 
         try
@@ -58,7 +58,7 @@ internal class ContainerLogger
                         .Body(new {
                             containerID,
                             type=item.Stream.ToString(),
-                            names,
+                            container = containerName,
                             lines = item.Lines,
                             time = item.Timestamp,
                         }).ResponseAsText()
