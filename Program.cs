@@ -8,6 +8,7 @@ internal class Program
 {
     static void Main(string[] args)
     {
+
         var builder = Host.CreateDefaultBuilder(args); // or HostApplicationBuilder.Create(args); in newer versions
 
         builder.ConfigureServices((hostContext, services) =>

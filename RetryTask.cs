@@ -20,7 +20,7 @@ internal static class RetryTask
                 }
                 catch (Exception e)
                 {
-                    System.Diagnostics.Debug.WriteLine(e);
+                    Console.WriteLine(e);
                     await Task.Delay(500);
                 }
             }

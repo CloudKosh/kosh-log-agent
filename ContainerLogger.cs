@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -12,36 +13,74 @@ namespace DockerLogStoreAgent;
 internal class ContainerLogger
 {
     private readonly PushClient client;
-    private readonly IMemoryCache cache;
-    private readonly ILogger<DockerListener> logger;
+    private readonly ConcurrentDictionary<string,Lazy<Task>> cache;
 
-    public ContainerLogger(PushClient client, IMemoryCache cache, ILogger<DockerListener> logger)
+    public ContainerLogger(PushClient client)
     {
         this.client = client;
-        this.cache = cache;
-        this.logger = logger;
+        this.cache = new ();
     }
 
     internal void StartLogging(DockerClient client, string id, string state, string containerName)
     {
-        var key = $"logger-task-{id}";
-        Task.Run(() => cache.GetOrCreateAsync(key, async (k) =>
+        cache.GetOrAdd(id, (k) => new (async () =>
         {
             try
             {
-                k.SlidingExpiration = TimeSpan.FromHours(1);
-                await StartLoggingAsync(k, client, id, state, containerName);
-                cache.Remove(k.Key);
+                await Task.WhenAll(
+                    StartLoggingAsync(client, id, state, containerName),
+                    StartStatsAsync(client, id, state, containerName)
+                );
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, ex.Message);
+                Console.WriteLine(ex);
             }
-            return 1;
+            cache.TryRemove(id, out var n);
         }));
     }
 
-    private async Task<string> StartLoggingAsync(ICacheEntry k, DockerClient client, string containerID, string state, string containerName)
+    private async Task<string> StartStatsAsync(DockerClient client, string containerID, string state, string containerName)
+    {
+
+        try
+        {
+            var follower = new DockerLogFollower(containerID);
+            await foreach (var item in follower.SampleStatsAsync())
+            {
+
+                // try three times...
+                // RetryTask.Retry(async () =>
+                try
+                {
+
+                    await this.client.Builder
+                        .Put("metrics")
+                        .Body(new
+                        {
+                            containerID,
+                            container = containerName,
+                            time = item.Timestamp,
+                            avgCpu = item.AvgCpuPercent,
+                            avgMemory = item.MemoryPercent,
+                            memoryUsed = item.MemoryUsedBytes,
+                            memoryLimit = item.MemoryLimitBytes
+
+                        }).ResponseAsText();
+                } catch (Exception ex) {
+                    Console.Error.WriteLine(ex);
+                }
+            }
+
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex);
+        }
+        return "done";
+    }
+
+    private async Task<string> StartLoggingAsync(DockerClient client, string containerID, string state, string containerName)
     {
 
         try
@@ -51,24 +90,29 @@ internal class ContainerLogger
             {
 
                 // try three times...
-                RetryTask.Retry(() => 
+                //RetryTask.Retry(async () => 
 
-                    this.client.Builder
-                        .Put("log")
-                        .Body(new {
-                            containerID,
-                            type=item.Stream.ToString(),
-                            container = containerName,
-                            lines = item.Lines,
-                            time = item.Timestamp,
-                        }).ResponseAsText()
-                );
+                if (!item.Lines.Any()) {
+                    continue;
+                }
+
+                await this.client.Builder
+                    .Put("log")
+                    .Body(new
+                    {
+                        containerID,
+                        type = item.Stream.ToString(),
+                        container = containerName,
+                        lines = item.Lines,
+                        time = item.Timestamp,
+                    }).ResponseAsText();
+                //);
             }
             
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine(ex);
+            Console.WriteLine(ex);
         }
         return "done";
     }

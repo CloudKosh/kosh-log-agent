@@ -21,13 +21,21 @@ public class RequestBuilder
 
     private RequestBuilder(HttpClient client, BuilderDelegate handler)
     {
+        if(client == null)
+        {
+            throw new ArgumentNullException(nameof(client));
+        }
+        if (handler == null)
+        {
+            throw new ArgumentNullException(nameof(handler));
+        }
         this.client = client;
         this.Handler = handler;
     }
 
     public HttpRequestMessage Build()
     {
-        var m = Handler(null!);
+        var m = Handler(new HttpRequestMessage());
         if (m.Content is FormContent fc)
         {
             m.Content = new FormUrlEncodedContent(fc.Values);
@@ -81,7 +89,7 @@ public class RequestBuilder
     }
     protected RequestBuilder Append(BuilderDelegate fx)
     {
-        return new RequestBuilder(this.client, fx);
+        return new RequestBuilder(this.client, (r) => fx(this.Handler(r)));
     }
 
     public RequestBuilder Query(string name, string value, bool encode = true)

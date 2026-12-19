@@ -44,7 +44,7 @@ internal class PushClient
             var q = QueryHelpers.ParseQuery(parsed.Query);
             accessKeyID = q["accessKeyID"];
             secretAccessKey = q["secretAccessKey"];
-            var g = q["serverGroup"];
+            q.TryGetValue("serverGroup", out var g);
             serverGroup = string.IsNullOrEmpty(g) ? "all" : g!;
             parsed.Query = "";
             agentUrl = parsed.ToString();
