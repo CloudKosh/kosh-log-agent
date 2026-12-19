@@ -3,13 +3,16 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DockerLogStoreAgent;
-
 
 public enum DockerStreamType : byte
 {
@@ -24,15 +27,30 @@ public readonly record struct DockerLogEntry(
     List<string> Lines
 );
 
-
-public sealed class DockerLogFollower
+public sealed class DockerLogFollower : IDisposable
 {
+    private readonly HttpClient _client;
+    private readonly bool _ownsClient;
+    private readonly string _containerId;
+    private readonly TimeSpan _reconnectDelay;
 
-    private static HttpClient CreateDockerUnixClient(string socketPath = "/var/run/docker.sock")
+    public DockerLogFollower(
+        string containerId,
+        HttpClient? client = null,
+        string socketPath = "/var/run/docker.sock",
+        TimeSpan? reconnectDelay = null)
+    {
+        _containerId = containerId;
+        _ownsClient = client is null;
+        _client = client ?? CreateDockerUnixClient(socketPath);
+        _reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(2);
+    }
+
+    public static HttpClient CreateDockerUnixClient(string socketPath = "/var/run/docker.sock")
     {
         var handler = new SocketsHttpHandler
         {
-            ConnectCallback = async (context, cancellationToken) =>
+            ConnectCallback = async (_, cancellationToken) =>
             {
                 var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 try
@@ -50,25 +68,9 @@ public sealed class DockerLogFollower
 
         return new HttpClient(handler)
         {
-            // Dummy HTTP host; ConnectCallback routes everything to the Unix socket
             BaseAddress = new Uri("http://docker"),
-            // Required so long-lived log streams don't time out after 100 seconds
             Timeout = Timeout.InfiniteTimeSpan
         };
-    }
-
-    private readonly HttpClient _client;
-    private readonly string _containerId;
-    private readonly TimeSpan _reconnectDelay;
-
-    public DockerLogFollower(
-        string containerId,
-        HttpClient? client = null,
-        TimeSpan? reconnectDelay = null)
-    {
-        _client = client ?? CreateDockerUnixClient();
-        _containerId = containerId;
-        _reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(2);
     }
 
     public async IAsyncEnumerable<DockerLogEntry> FollowAsync(
@@ -113,13 +115,13 @@ public sealed class DockerLogFollower
                 {
                     yield break;
                 }
-                catch (Exception ex) when (ex is HttpRequestException or IOException)
+                catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException)
                 {
                     await Task.Delay(_reconnectDelay, cancellationToken);
                     continue;
                 }
 
-                // 2. Iterate manually so yield return is only inside try-finally (valid in C#)
+                // 2. Iterate manually so yield return is only inside try-finally
                 while (true)
                 {
                     bool hasNext;
@@ -131,7 +133,7 @@ public sealed class DockerLogFollower
                     {
                         yield break;
                     }
-                    catch (Exception ex) when (ex is HttpRequestException or IOException or EndOfStreamException)
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or EndOfStreamException or SocketException)
                     {
                         break; // Stream broke; exit inner loop to dispose and reconnect
                     }
@@ -140,6 +142,25 @@ public sealed class DockerLogFollower
                         break; // Clean EOF (e.g., container stopped); exit inner loop to reconnect
 
                     var entry = enumerator.Current;
+
+                    if (entry.Timestamp is { } ts)
+                    {
+                        long entrySecond = ts.ToUnixTimeSeconds();
+
+                        if (entrySecond < sinceUnixSeconds)
+                            continue;
+
+                        if (entrySecond > sinceUnixSeconds)
+                        {
+                            sinceUnixSeconds = entrySecond;
+                            cursor = ts;
+                            seenInCurrentSecond.Clear();
+                        }
+                        else if (ts > cursor)
+                        {
+                            cursor = ts;
+                        }
+                    }
 
                     var unseenLines = new List<string>(entry.Lines.Count);
                     foreach (var line in entry.Lines)
@@ -169,7 +190,16 @@ public sealed class DockerLogFollower
             await Task.Delay(_reconnectDelay, cancellationToken);
         }
     }
+
+    public void Dispose()
+    {
+        if (_ownsClient)
+        {
+            _client.Dispose();
+        }
+    }
 }
+
 public static class DockerLogParser
 {
     public static async IAsyncEnumerable<DockerLogEntry> ReadLogsAsync(
@@ -178,20 +208,11 @@ public static class DockerLogParser
     {
         byte[] header = new byte[8];
 
-        DockerStreamType currentStream = default;
-        DateTimeOffset? currentTimestamp = null;
-        List<string>? currentLines = null;
-
         while (!cancellationToken.IsCancellationRequested)
         {
             int headerBytesRead = await ReadAtMostAsync(responseStream, header, cancellationToken);
             if (headerBytesRead == 0)
-            {
-                if (currentLines is { Count: > 0 })
-                    yield return new DockerLogEntry(currentStream, currentTimestamp, currentLines);
-
                 yield break;
-            }
 
             if (headerBytesRead < 8)
                 throw new EndOfStreamException("Incomplete Docker multiplexed frame header.");
@@ -212,6 +233,10 @@ public static class DockerLogParser
                     cancellationToken);
 
                 string rawText = Encoding.UTF8.GetString(payloadBuffer, 0, payloadSize);
+
+                DockerStreamType currentStream = default;
+                DateTimeOffset? currentTimestamp = null;
+                List<string>? currentLines = null;
 
                 foreach (var rawLine in rawText.Split('\n', StringSplitOptions.RemoveEmptyEntries))
                 {
@@ -237,6 +262,16 @@ public static class DockerLogParser
                     currentStream = streamType;
                     currentTimestamp = ts;
                     currentLines = [msg];
+                }
+
+                // Flush the final batch of the frame immediately so quiet pauses don't delay delivery
+                if (currentLines is not null)
+                {
+                    completedEntries ??= new List<DockerLogEntry>();
+                    completedEntries.Add(new DockerLogEntry(
+                        currentStream,
+                        currentTimestamp,
+                        currentLines));
                 }
             }
             finally
