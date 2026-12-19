@@ -13,14 +13,17 @@ public class RequestBuilder
 
     public static RequestBuilder New(HttpClient client, string? url = null)
     {
-        return new RequestBuilder { 
-            client = client,
-            Handler = (_) => new HttpRequestMessage(HttpMethod.Get, url ?? "https://localhost")
-        };
+        return new RequestBuilder(client,(_) => new HttpRequestMessage(HttpMethod.Get, url ?? "https://localhost"));
     }
 
     private HttpClient client;
     protected BuilderDelegate Handler;
+
+    private RequestBuilder(HttpClient client, BuilderDelegate handler)
+    {
+        this.client = client;
+        this.Handler = handler;
+    }
 
     public HttpRequestMessage Build()
     {
@@ -64,7 +67,7 @@ public class RequestBuilder
         return await response.Content.ReadAsByteArrayAsync();
     }
 
-    public async Task<T> ResponseAs<T>(bool ensureSuccess)
+    public async Task<T?> ResponseAs<T>(bool ensureSuccess)
     {
         var r = await this.ResponseAsText(ensureSuccess);
         try
@@ -78,17 +81,13 @@ public class RequestBuilder
     }
     protected RequestBuilder Append(BuilderDelegate fx)
     {
-        return new RequestBuilder()
-        {
-            Handler = (prev) => fx(this.Handler(prev)),
-            // loggerAsync = @this.loggerAsync
-        };
+        return new RequestBuilder(this.client, fx);
     }
 
     public RequestBuilder Query(string name, string value, bool encode = true)
     {
         return Append( @this => {
-            var url = @this.RequestUri.ToString();
+            var url = @this.RequestUri!.ToString();
             if (encode)
             {
                 value = value.EscapeUriComponent();
@@ -141,18 +140,19 @@ public class RequestBuilder
             {
                 value = Uri.EscapeDataString(value).Replace("%20", "+");
             }
-            var url = @this.RequestUri.OriginalString
+            var url = @this.RequestUri!.OriginalString
                 .Replace($"{{{name}}}", value);
             @this.RequestUri = new Uri(url, UriKind.RelativeOrAbsolute);
             return @this;
         });
     }
 
-    public RequestBuilder Get(string? url = null) => Append( (@this) => {
+    public RequestBuilder Get(string? url = null) => Append( (@this) =>
+    {
         @this.Method = HttpMethod.Post;
         if (url != null)
         {
-            @this.RequestUri = new Uri(@this.RequestUri, url);
+            @this.RequestUri = new Uri(@this.RequestUri!, url);
         }
         return @this;
     });
@@ -161,7 +161,7 @@ public class RequestBuilder
         @this.Method = HttpMethod.Post;
         if (url != null)
         {
-            @this.RequestUri = new Uri(@this.RequestUri, url);
+            @this.RequestUri = new Uri(@this.RequestUri!, url);
         }
         return @this;
     });
@@ -170,7 +170,7 @@ public class RequestBuilder
         @this.Method = HttpMethod.Put;
         if (url != null)
         {
-            @this.RequestUri = new Uri(@this.RequestUri, url);
+            @this.RequestUri = new Uri(@this.RequestUri!, url);
         }
         return @this;
     });
@@ -179,7 +179,7 @@ public class RequestBuilder
         @this.Method = new HttpMethod("PATCH");
         if (url != null)
         {
-            @this.RequestUri = new Uri(@this.RequestUri, url);
+            @this.RequestUri = new Uri(@this.RequestUri!, url);
         }
         return @this;
     });
@@ -187,7 +187,7 @@ public class RequestBuilder
         @this.Method = HttpMethod.Delete;
         if (url != null)
         {
-            @this.RequestUri = new Uri(@this.RequestUri, url);
+            @this.RequestUri = new Uri(@this.RequestUri!, url);
         }
         return @this;
     });
@@ -394,7 +394,7 @@ public class FormContent : HttpContent
     //    return ms.ToArray();
     //}
 
-    protected override Task SerializeToStreamAsync(Stream stream, TransportContext context)
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
     {
         //var c = content;
         //return stream.WriteAsync(c, 0, c.Length);
