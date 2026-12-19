@@ -17,9 +17,14 @@ public class Env
         return value;
     }
 
-    public static string? Get(string name, string? defaultValue = null)
+    public static string Get(string name, string? defaultValue = null)
     {
-        return System.Environment.GetEnvironmentVariable(name) ?? defaultValue;
+        var v = System.Environment.GetEnvironmentVariable(name);
+        if(string.IsNullOrEmpty(v))
+        {
+            return defaultValue!;
+        }
+        return v;
     }
 
 }

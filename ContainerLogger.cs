@@ -46,19 +46,9 @@ internal class ContainerLogger
 
         try
         {
-
-            using var stream = await client.Containers.GetContainerLogsAsync(containerID, false, new Docker.DotNet.Models.ContainerLogsParameters { Follow = true });
-
-            var buffer = new byte[16 * 1024];
-
-            while(true)
+            var follower = new DockerLogFollower(containerID);
+            await foreach(var item in follower.FollowAsync())
             {
-                var r = await stream.ReadOutputAsync(buffer, 0, buffer.Length, CancellationToken.None);
-                var len = r.Count;
-
-                var data = Convert.ToBase64String(buffer, 0, len, Base64FormattingOptions.None);
-                var eof = r.EOF;
-                var time = DateTime.UtcNow;
 
                 // try three times...
                 RetryTask.Retry(() => 
@@ -67,11 +57,10 @@ internal class ContainerLogger
                         .Put("log")
                         .Body(new {
                             containerID,
-                            type=r.Target.ToString(),
+                            type=item.Stream.ToString(),
                             names,
-                            data,
-                            eof,
-                            time,
+                            lines = item.Lines,
+                            time = item.Timestamp,
                         }).ResponseAsText()
                 );
             }

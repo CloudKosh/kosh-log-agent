@@ -21,6 +21,8 @@ internal class PushClient
 
     private string hostName;
 
+    private string serverGroup;
+
     public PushClient()
     {
         HttpClient = new HttpClient();
@@ -34,8 +36,7 @@ internal class PushClient
             var host = Env.GetRequired("LOG_STORE_HOST");
             accessKeyID = Env.GetRequired("LOG_STORE_ACCESS_KEY_ID");
             secretAccessKey = Env.GetRequired("LOG_STORE_SECRET_ACCESS_KEY");
-
-
+            serverGroup = Env.Get("LOG_STORE_SERVER_GROUP", "all");
             agentUrl = $"https://{host}/v1/api/servers";
         } else
         {
@@ -43,6 +44,8 @@ internal class PushClient
             var q = QueryHelpers.ParseQuery(parsed.Query);
             accessKeyID = q["accessKeyID"];
             secretAccessKey = q["secretAccessKey"];
+            var g = q["serverGroup"];
+            serverGroup = string.IsNullOrEmpty(g) ? "all" : g!;
             parsed.Query = "";
             agentUrl = parsed.ToString();
         }
@@ -61,7 +64,8 @@ internal class PushClient
 
         this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
             .Query("serverID", this.serverID)
-            .Query("hostName", this.hostName);
+            .Query("hostName", this.hostName)
+            .Query("serverGropu", this.serverGroup);
         this.agentUrl = agentUrl;
 
     }
@@ -70,6 +74,7 @@ internal class PushClient
     {
         this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
             .Query("serverID", this.serverID)
-            .Query("hostName", this.hostName);
+            .Query("hostName", this.hostName)
+            .Query("serverGropu", this.serverGroup);
     }
 }
