@@ -56,6 +56,7 @@ public class RequestBuilder
     public async Task<string> ResponseAsText(bool ensureSuccess = true)
     {
         var request = this.Build();
+        Console.WriteLine($"{request.Method}: {request.RequestUri}");
         using var response = await this.client.SendAsync(request);
         if(ensureSuccess && !response.IsSuccessStatusCode)
         {
@@ -157,7 +158,7 @@ public class RequestBuilder
 
     public RequestBuilder Get(string? url = null) => Append( (@this) =>
     {
-        @this.Method = HttpMethod.Post;
+        @this.Method = HttpMethod.Get;
         @this.RequestUri = @this.RequestUri.UpdatePath(url);
         return @this;
     });

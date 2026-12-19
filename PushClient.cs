@@ -30,6 +30,8 @@ internal class PushClient
 
     private DateTimeOffset? loginExpires;
 
+    private Task? loginTask;
+
     public PushClient()
     {
         HttpClient = new HttpClient();
@@ -83,15 +85,20 @@ internal class PushClient
             .Query("serverGropu", this.serverGroup);
     }
 
-    public async Task Login()
+    public Task Login()
     {
-        if(loginExpires != null)
+        if (loginExpires != null)
         {
-            if(loginExpires > DateTimeOffset.Now)
+            if (loginExpires > DateTimeOffset.Now)
             {
-                return;
+                return Task.FromResult(0);
             }
         }
+        this.loginTask ??= _Login();
+        return this.loginTask;
+    }
+    private async Task _Login()
+    {
 
         var nonce = await this.Builder.Get("/v1/api/auth/nonce").ResponseAsText();
 
@@ -110,6 +117,11 @@ internal class PushClient
             .ResponseAs<LoginResponse>();
 
         this.Builder = this.Builder.Header("Authorization", auth!.Authorization!);
+
+        if(auth?.Authorization != null)
+        {
+            Console.WriteLine("Login successful");
+        }
 
         loginExpires = DateTimeOffset.Now.AddHours(12);
     }

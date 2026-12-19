@@ -3,7 +3,9 @@ services:
     container_name: docker-log-agent
     build: 
       context: ../
+    env_file:
+      - ./.env
     environment:
-      - LOG_STORE_URL=https://hooks.reqbin.com/HveVmbqpu5A7/?accessKeyID=1&secretAccessKey=1
+      - LOG_STORE_URL1=https://hooks.reqbin.com/HveVmbqpu5A7/?accessKeyID=1&secretAccessKey=1
     volumes:
         - /var/run/docker.sock:/var/run/docker.sock

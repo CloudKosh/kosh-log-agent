@@ -81,7 +81,7 @@ internal class DockerListener : BackgroundService
         {
             var containerName = GetName(container);
 
-            if (container.Labels.TryGetValue("log-agent.ignore", out var v))
+            if (container.Labels.TryGetValue("kosh-log-agent.ignore", out var v))
             {
                 if (v.Contains("true", StringComparison.OrdinalIgnoreCase))
                 {
