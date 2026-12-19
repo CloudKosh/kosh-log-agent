@@ -158,45 +158,32 @@ public class RequestBuilder
     public RequestBuilder Get(string? url = null) => Append( (@this) =>
     {
         @this.Method = HttpMethod.Post;
-        if (url != null)
-        {
-            @this.RequestUri = new Uri(@this.RequestUri!, url);
-        }
+        @this.RequestUri = @this.RequestUri.UpdatePath(url);
         return @this;
     });
 
+
     public RequestBuilder Post(string? url = null) => Append( (@this) => {
         @this.Method = HttpMethod.Post;
-        if (url != null)
-        {
-            @this.RequestUri = new Uri(@this.RequestUri!, url);
-        }
+        @this.RequestUri = @this.RequestUri.UpdatePath(url);
         return @this;
     });
 
     public RequestBuilder Put(string? url = null) => Append( (@this) => {
         @this.Method = HttpMethod.Put;
-        if (url != null)
-        {
-            @this.RequestUri = new Uri(@this.RequestUri!, url);
-        }
+        @this.RequestUri = @this.RequestUri.UpdatePath(url);
         return @this;
     });
 
     public RequestBuilder Patch(string? url = null) => Append( (@this) => {
         @this.Method = new HttpMethod("PATCH");
-        if (url != null)
-        {
-            @this.RequestUri = new Uri(@this.RequestUri!, url);
-        }
+        @this.RequestUri = @this.RequestUri.UpdatePath(url);
         return @this;
     });
+
     public RequestBuilder Delete(string? url = null) => Append( (@this) => {
         @this.Method = HttpMethod.Delete;
-        if (url != null)
-        {
-            @this.RequestUri = new Uri(@this.RequestUri!, url);
-        }
+        @this.RequestUri = @this.RequestUri.UpdatePath(url);
         return @this;
     });
 

@@ -4,6 +4,6 @@ services:
     build: 
       context: ../
     environment:
-      - LOG_STORE_URL=https://hooks.reqbin.com/ZNhQfrXvOG4J/?accessKeyID=1&secretAccessKey=1
+      - LOG_STORE_URL=https://hooks.reqbin.com/HveVmbqpu5A7/?accessKeyID=1&secretAccessKey=1
     volumes:
         - /var/run/docker.sock:/var/run/docker.sock

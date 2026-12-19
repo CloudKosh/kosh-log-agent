@@ -19,7 +19,6 @@ internal class Program
             services.AddHostedService<DockerListener>();
             services.AddSingleton<PushClient>();
             services.AddSingleton<ContainerLogger>();
-            services.AddSingleton<StatLogger>();
 
         });
 

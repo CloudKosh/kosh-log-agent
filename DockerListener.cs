@@ -8,13 +8,11 @@ namespace DockerLogStoreAgent;
 
 internal class DockerListener : BackgroundService
 {
-    private readonly ILogger<DockerListener> logger;
     private readonly PushClient pushClient;
     private readonly ContainerLogger containerLogger;
 
-    public DockerListener(ILogger<DockerListener> logger, PushClient pushClient, ContainerLogger containerLogger)
+    public DockerListener(PushClient pushClient, ContainerLogger containerLogger)
     {
-        this.logger = logger;
         this.pushClient = pushClient;
         this.containerLogger = containerLogger;
     }
@@ -30,7 +28,6 @@ internal class DockerListener : BackgroundService
             catch (Exception ex)
             {
                 Console.WriteLine(ex.ToString());
-                this.logger.LogError(ex, ex.Message);
                 await Task.Delay(15000);
             }
         }
@@ -62,7 +59,6 @@ internal class DockerListener : BackgroundService
             catch (Exception ex)
             {
                 Console.WriteLine(ex.ToString());
-                this.logger.LogError(ex, ex.Message);
             }
 
             // start logging

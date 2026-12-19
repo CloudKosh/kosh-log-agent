@@ -23,7 +23,7 @@ internal class ContainerLogger
 
     internal void StartLogging(DockerClient client, string id, string state, string containerName)
     {
-        cache.GetOrAdd(id, (k) => new (async () =>
+        var v = cache.GetOrAdd(id, (k) => new (async () =>
         {
             try
             {
@@ -38,6 +38,8 @@ internal class ContainerLogger
             }
             cache.TryRemove(id, out var n);
         }));
+
+        Task.Run(() => v.Value);
     }
 
     private async Task<string> StartStatsAsync(DockerClient client, string containerID, string state, string containerName)
