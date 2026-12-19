@@ -68,6 +68,8 @@ internal class DockerListener : BackgroundService
 
     private async Task ReportContainerStatsAsync(SystemInfoResponse systemInfo, DockerClient client, CancellationToken stoppingToken)
     {
+        await pushClient.Login();
+
         var list = await client.Containers
                    .ListContainersAsync(new Docker.DotNet.Models.ContainersListParameters
                    {

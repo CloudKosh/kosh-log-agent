@@ -5,7 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 namespace DockerLogStoreAgent;
@@ -23,12 +25,15 @@ internal class PushClient
 
     private string serverGroup;
 
+    private string? accessKeyID;
+    private string? secretAccessKey;
+
+    private DateTimeOffset? loginExpires;
+
     public PushClient()
     {
         HttpClient = new HttpClient();
 
-        string? accessKeyID;
-        string? secretAccessKey;
 
         var agentUrl = Env.Get("LOG_STORE_URL");
         if (agentUrl == null)
@@ -77,4 +82,43 @@ internal class PushClient
             .Query("hostName", this.hostName)
             .Query("serverGropu", this.serverGroup);
     }
+
+    public async Task Login()
+    {
+        if(loginExpires != null)
+        {
+            if(loginExpires > DateTimeOffset.Now)
+            {
+                return;
+            }
+        }
+
+        var nonce = await this.Builder.Get("/v1/api/auth/nonce").ResponseAsText();
+
+        var sha256Base64 = Convert.ToBase64String(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"{nonce}{secretAccessKey}"
+        )));
+
+        var key = accessKeyID;
+
+        var auth = await this.Builder.Post("/v1/api/auth/login")
+            .Body(new {
+                key,
+                nonce,
+                sha256Base64
+            })
+            .ResponseAs<LoginResponse>();
+
+        this.Builder = this.Builder.Header("Authorization", auth!.Authorization!);
+
+        loginExpires = DateTimeOffset.Now.AddHours(12);
+    }
+
+    class LoginResponse
+    {
+        [JsonPropertyName("authorization")]
+        public string? Authorization { get; set; }
+    }
+
 }
+

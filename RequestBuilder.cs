@@ -75,7 +75,7 @@ public class RequestBuilder
         return await response.Content.ReadAsByteArrayAsync();
     }
 
-    public async Task<T?> ResponseAs<T>(bool ensureSuccess)
+    public async Task<T?> ResponseAs<T>(bool ensureSuccess = true)
     {
         var r = await this.ResponseAsText(ensureSuccess);
         try
@@ -207,6 +207,14 @@ public class RequestBuilder
         return Append(@this =>
         {
             @this.Content = content;
+            return @this;
+        });
+    }
+
+    public RequestBuilder Header(string name, string value)
+    {
+        return Append(@this => {
+            @this.Headers.TryAddWithoutValidation(name, value);
             return @this;
         });
     }
