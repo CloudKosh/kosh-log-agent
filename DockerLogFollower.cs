@@ -27,8 +27,18 @@ public readonly record struct DockerLogEntry(
     List<string> Lines
 );
 
+
 public sealed class DockerLogFollower : IDisposable
 {
+    private sealed record HttpStreamLease(Stream Stream, HttpResponseMessage Response) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Stream.DisposeAsync();
+            Response.Dispose();
+        }
+    }
+
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
     private readonly string _containerId;
@@ -83,45 +93,24 @@ public sealed class DockerLogFollower : IDisposable
         while (!cancellationToken.IsCancellationRequested)
         {
             long sinceUnixSeconds = cursor.ToUnixTimeSeconds();
-            string url = $"/containers/{_containerId}/logs" +
-                         $"?stdout=true&stderr=true&timestamps=true&follow=true&since={sinceUnixSeconds}";
+            await using var lease = await FetchStreamAsync(sinceUnixSeconds, cancellationToken);
 
-            HttpResponseMessage? response = null;
-            Stream? stream = null;
+            if (lease is null)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    yield break;
+
+                await DelaySafeAsync(cancellationToken);
+                continue;
+            }
+
             IAsyncEnumerator<DockerLogEntry>? enumerator = null;
 
             try
             {
-                // 1. Connect inside a try-catch (no yield return here)
-                try
-                {
-                    response = await _client.GetAsync(
-                        url,
-                        HttpCompletionOption.ResponseHeadersRead,
-                        cancellationToken);
+                enumerator = DockerLogParser.ReadLogsAsync(lease.Stream, cancellationToken)
+                                            .GetAsyncEnumerator(cancellationToken);
 
-                    if (response.StatusCode == HttpStatusCode.NotFound)
-                    {
-                        await Task.Delay(_reconnectDelay, cancellationToken);
-                        continue;
-                    }
-
-                    response.EnsureSuccessStatusCode();
-                    stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                    enumerator = DockerLogParser.ReadLogsAsync(stream, cancellationToken)
-                                                .GetAsyncEnumerator(cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    yield break;
-                }
-                catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException)
-                {
-                    await Task.Delay(_reconnectDelay, cancellationToken);
-                    continue;
-                }
-
-                // 2. Iterate manually so yield return is only inside try-finally
                 while (true)
                 {
                     bool hasNext;
@@ -135,11 +124,11 @@ public sealed class DockerLogFollower : IDisposable
                     }
                     catch (Exception ex) when (ex is HttpRequestException or IOException or EndOfStreamException or SocketException)
                     {
-                        break; // Stream broke; exit inner loop to dispose and reconnect
+                        break;
                     }
 
                     if (!hasNext)
-                        break; // Clean EOF (e.g., container stopped); exit inner loop to reconnect
+                        break;
 
                     var entry = enumerator.Current;
 
@@ -182,12 +171,48 @@ public sealed class DockerLogFollower : IDisposable
             }
             finally
             {
-                if (enumerator is not null) await enumerator.DisposeAsync();
-                if (stream is not null) await stream.DisposeAsync();
-                response?.Dispose();
+                if (enumerator is not null)
+                    await enumerator.DisposeAsync();
             }
 
+            await DelaySafeAsync(cancellationToken);
+        }
+    }
+
+    private async Task<HttpStreamLease?> FetchStreamAsync(
+        long sinceUnixSeconds,
+        CancellationToken cancellationToken)
+    {
+        string url = $"/containers/{_containerId}/logs" +
+                     $"?stdout=true&stderr=true&timestamps=true&follow=true&since={sinceUnixSeconds}";
+
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await _client.GetAsync(
+                url,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+
+            response.EnsureSuccessStatusCode();
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            return new HttpStreamLease(stream, response);
+        }
+        catch
+        {
+            response?.Dispose();
+            return null;
+        }
+    }
+
+    private async Task DelaySafeAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
             await Task.Delay(_reconnectDelay, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
         }
     }
 
