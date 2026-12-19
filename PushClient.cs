@@ -36,7 +36,7 @@ internal class PushClient
             secretAccessKey = Env.GetRequired("LOG_STORE_SECRET_ACCESS_KEY");
 
 
-            agentUrl = $"https://{host}/v1/api/servers/{serverID}";
+            agentUrl = $"https://{host}/v1/api/servers";
         } else
         {
             var parsed = new UriBuilder(agentUrl);

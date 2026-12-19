@@ -42,7 +42,7 @@ internal class StatLogger
                 try
                 {
 
-                    await this.client.Builder.Put("stats/" + container.ID)
+                    await this.client.Builder.Put("metrics")
                         .Body(new
                         {
                             id = container.ID,

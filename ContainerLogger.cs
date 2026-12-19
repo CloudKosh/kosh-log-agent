@@ -41,13 +41,13 @@ internal class ContainerLogger
         }));
     }
 
-    private async Task<string> StartLoggingAsync(ICacheEntry k, DockerClient client, string id, string state, IList<string> names)
+    private async Task<string> StartLoggingAsync(ICacheEntry k, DockerClient client, string containerID, string state, IList<string> names)
     {
 
         try
         {
 
-            using var stream = await client.Containers.GetContainerLogsAsync(id, false, new Docker.DotNet.Models.ContainerLogsParameters { Follow = true });
+            using var stream = await client.Containers.GetContainerLogsAsync(containerID, false, new Docker.DotNet.Models.ContainerLogsParameters { Follow = true });
 
             var buffer = new byte[16 * 1024];
 
@@ -64,8 +64,10 @@ internal class ContainerLogger
                 RetryTask.Retry(() => 
 
                     this.client.Builder
-                        .Put($"log/{id}/{r.Target.ToString()}")
+                        .Put("log")
                         .Body(new {
+                            containerID,
+                            type=r.Target.ToString(),
                             names,
                             data,
                             eof,
