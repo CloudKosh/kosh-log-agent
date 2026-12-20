@@ -59,9 +59,10 @@ internal class ContainerLogger
                     {
                         containerID,
                         container = containerName,
+                        status = state,
                         time = item.Timestamp,
-                        avgCpu = item.AvgCpuPercent,
-                        avgMemory = item.MemoryPercent,
+                        cpu = item.AvgCpuPercent,
+                        memory = item.MemoryPercent,
                         memoryUsed = item.MemoryUsedBytes,
                         memoryLimit = item.MemoryLimitBytes
 
