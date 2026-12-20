@@ -3,44 +3,92 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Xml.Linq;
 
 namespace DockerLogStoreAgent;
 
-public delegate HttpRequestMessage BuilderDelegate(HttpRequestMessage msg);
+public class RequestInfo
+{
+    public HttpMethod? Method { get; set; }
+    public Uri? RequestUri { get; set; }
+
+    public Dictionary<string,string> Headers { get; set; }
+
+    public Dictionary<string, (string value, bool encode)> Query { get; set; }
+
+    public HttpContent Content { get; set; }
+
+    public RequestInfo Clone()
+    {
+        return new RequestInfo {
+            Method = Method,
+            RequestUri = RequestUri,
+            Headers = new (Headers),
+            Query = new (Query),
+            Content = Content
+        };
+    }
+
+    public HttpRequestMessage Build()
+    {
+        var request = new HttpRequestMessage(Method, RequestUri);
+        foreach(var kvp in  Headers)
+        {
+            request.Headers.TryAddWithoutValidation(kvp.Key, kvp.Value);
+        }
+        var uri = new UriBuilder(this.RequestUri);
+        var search = uri.Query ?? "";
+        foreach(var (key,q) in Query)
+        {
+            var (value, encode) = q;
+            var prefix = search.Length > 0 ? '&' : '?';
+            search += $"{prefix}{key.EscapeUriComponent()}={(encode ? value.EscapeUriComponent() : value)}&";
+        }
+        uri.Query = search;
+        request.RequestUri = uri.Uri;
+        return request;
+    }
+
+}
+
 
 public class RequestBuilder
 {
 
     public static RequestBuilder New(HttpClient client, string? url = null)
     {
-        return new RequestBuilder(client,(_) => new HttpRequestMessage(HttpMethod.Get, url ?? "https://localhost"));
+        return new RequestBuilder(client,new RequestInfo
+        {
+            Method = HttpMethod.Get,
+            RequestUri = new Uri(url ?? "https://localhost")
+        });
     }
 
     private HttpClient client;
-    protected BuilderDelegate Handler;
+    protected RequestInfo request;
 
-    private RequestBuilder(HttpClient client, BuilderDelegate handler)
+    private RequestBuilder(HttpClient client, RequestInfo request)
     {
         if(client == null)
         {
             throw new ArgumentNullException(nameof(client));
         }
-        if (handler == null)
+        if (request == null)
         {
-            throw new ArgumentNullException(nameof(handler));
+            throw new ArgumentNullException(nameof(request));
         }
         this.client = client;
-        this.Handler = handler;
+        this.request = request.Clone();
     }
 
     public RequestBuilder Clone()
     {
-        return new RequestBuilder(client, this.Handler);
+        return new RequestBuilder(client, this.request);
     }
 
     public HttpRequestMessage Build()
     {
-        var m = Handler(new HttpRequestMessage());
+        var m = request.Build();
         if (m.Content is FormContent fc)
         {
             m.Content = new FormUrlEncodedContent(fc.Values);
@@ -99,30 +147,12 @@ public class RequestBuilder
             throw new Exception($"Failed to parse {r}", ex);
         }
     }
-    protected RequestBuilder Append(BuilderDelegate fx)
-    {
-        return new RequestBuilder(this.client, (r) => fx(this.Handler(r)));
-    }
 
     public RequestBuilder Query(string name, string value, bool encode = true)
     {
-        return Append( @this => {
-            var url = @this.RequestUri!.ToString();
-            if (encode)
-            {
-                value = value.EscapeUriComponent();
-            }
-            if (url.IndexOf('?') == -1)
-            {
-                url += $"?{name.EscapeUriComponent()}={value}";
-            }
-            else
-            {
-                url += $"&{name.EscapeUriComponent()}={value}";
-            }
-            @this.RequestUri = new Uri(url, UriKind.RelativeOrAbsolute);
-            return @this;
-        });
+        var c = request.Clone();
+        c.Query[name] = (value, encode);
+        return new RequestBuilder(client, c);
     }
 
     public RequestBuilder Query(string name, long value)
@@ -153,18 +183,23 @@ public class RequestBuilder
 
     public RequestBuilder Path(string name, string? value, bool encode = false)
     {
-        return Append( @this =>
+        var r = request.Clone();
+        value ??= "";
+        if (encode && value.Length > 0)
         {
-            value ??= "";
-            if (encode && value.Length > 0)
-            {
-                value = Uri.EscapeDataString(value).Replace("%20", "+");
-            }
-            var url = @this.RequestUri!.OriginalString
-                .Replace($"{{{name}}}", value);
-            @this.RequestUri = new Uri(url, UriKind.RelativeOrAbsolute);
-            return @this;
-        });
+            value = Uri.EscapeDataString(value).Replace("%20", "+");
+        }
+        var url = r.RequestUri!.OriginalString
+            .Replace($"{{{name}}}", value);
+        r.RequestUri = new Uri(url, UriKind.RelativeOrAbsolute);
+        return new RequestBuilder(client, r);
+    }
+
+    private RequestBuilder Append(Func<RequestInfo, RequestInfo> factory)
+    {
+        var r = this.request.Clone();
+        r = factory(r);
+        return new RequestBuilder(client, r);
     }
 
     public RequestBuilder Get(string? url = null) => Append( (@this) =>
@@ -226,7 +261,7 @@ public class RequestBuilder
     public RequestBuilder Header(string name, string value)
     {
         return Append(@this => {
-            @this.Headers.TryAddWithoutValidation(name, value);
+            @this.Headers[name] = value;
             return @this;
         });
     }
