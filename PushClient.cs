@@ -103,7 +103,13 @@ internal class PushClient
     private async Task _Login()
     {
 
-        var nonce = await this.Builder.Get("/v1/api/auth/nonce").ResponseAsText();
+        var builder = RequestBuilder.New(this.HttpClient, agentUrl)
+            .Query("serverID", this.serverID)
+            .Query("hostName", this.hostName)
+            .Query("serverGropu", this.serverGroup)
+            .Query("namespaceID", this.namespaceID);
+
+        var nonce = await builder.Get("/v1/api/auth/nonce").ResponseAsText();
 
         var sha256Base64 = Convert.ToBase64String(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
             $"{nonce}{secretAccessKey}"
@@ -111,7 +117,7 @@ internal class PushClient
 
         var key = accessKeyID;
 
-        var auth = await this.Builder.Post("/v1/api/auth/login")
+        var auth = await builder.Post("/v1/api/auth/login")
             .Body(new {
                 key,
                 nonce,
@@ -119,7 +125,7 @@ internal class PushClient
             })
             .ResponseAs<LoginResponse>();
 
-        this.Builder = this.Builder.Header("Authorization", auth!.Authorization!);
+        this.Builder = builder.Header("Authorization", auth!.Authorization!);
 
         if(auth?.Authorization != null)
         {
