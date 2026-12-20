@@ -53,25 +53,19 @@ internal class ContainerLogger
 
                 // try three times...
                 // RetryTask.Retry(async () =>
-                try
-                {
+                await this.client.Builder
+                    .Put("metrics")
+                    .Body(new
+                    {
+                        containerID,
+                        container = containerName,
+                        time = item.Timestamp,
+                        avgCpu = item.AvgCpuPercent,
+                        avgMemory = item.MemoryPercent,
+                        memoryUsed = item.MemoryUsedBytes,
+                        memoryLimit = item.MemoryLimitBytes
 
-                    await this.client.Builder
-                        .Put("metrics")
-                        .Body(new
-                        {
-                            containerID,
-                            container = containerName,
-                            time = item.Timestamp,
-                            avgCpu = item.AvgCpuPercent,
-                            avgMemory = item.MemoryPercent,
-                            memoryUsed = item.MemoryUsedBytes,
-                            memoryLimit = item.MemoryLimitBytes
-
-                        }).ResponseAsText();
-                } catch (Exception ex) {
-                    Console.Error.WriteLine(ex);
-                }
+                    }).ResponseAsText(false);
             }
 
         }
@@ -99,7 +93,7 @@ internal class ContainerLogger
                 }
 
                 await this.client.Builder
-                    .Put("log")
+                    .Put("logs")
                     .Body(new
                     {
                         containerID,
@@ -107,7 +101,7 @@ internal class ContainerLogger
                         container = containerName,
                         lines = item.Lines,
                         time = item.Timestamp,
-                    }).ResponseAsText();
+                    }).ResponseAsText(false);
                 //);
             }
             

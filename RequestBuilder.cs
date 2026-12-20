@@ -56,11 +56,17 @@ public class RequestBuilder
     public async Task<string> ResponseAsText(bool ensureSuccess = true)
     {
         var request = this.Build();
-        Console.WriteLine($"{request.Method}: {request.RequestUri}");
+        // Console.WriteLine($"{request.Method}: {request.RequestUri}");
         using var response = await this.client.SendAsync(request);
-        if(ensureSuccess && !response.IsSuccessStatusCode)
+        if (!response.IsSuccessStatusCode)
         {
-            throw new Exception(response.StatusCode + "\n" + await response.Content.ReadAsStringAsync());
+            if (ensureSuccess)
+            {
+                throw new Exception(response.StatusCode + "\n" + await response.Content.ReadAsStringAsync());
+            }
+            var text = await response.Content.ReadAsStringAsync();
+            Console.Error.WriteLine($"{request.Method} {request.RequestUri}\n{(int)response.StatusCode}\n\n{text}");
+            return text;
         }
         return await response.Content.ReadAsStringAsync();
     }
