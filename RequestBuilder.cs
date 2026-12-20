@@ -22,7 +22,7 @@ public class RequestInfo
     {
         return new RequestInfo {
             Method = Method,
-            RequestUri = RequestUri,
+            RequestUri = new Uri(RequestUri.ToString()),
             Headers = new (Headers),
             Query = new (Query),
             Content = Content
@@ -31,12 +31,12 @@ public class RequestInfo
 
     public HttpRequestMessage Build()
     {
-        var request = new HttpRequestMessage(Method, RequestUri);
+        var uri = new UriBuilder(this.RequestUri);
+        var request = new HttpRequestMessage(Method, uri.Uri);
         foreach(var kvp in  Headers)
         {
             request.Headers.TryAddWithoutValidation(kvp.Key, kvp.Value);
         }
-        var uri = new UriBuilder(this.RequestUri);
         var search = uri.Query ?? "";
         foreach(var (key,q) in Query)
         {
@@ -138,14 +138,20 @@ public class RequestBuilder
 
     public async Task<T?> ResponseAs<T>(bool ensureSuccess = true)
     {
-        var r = await this.ResponseAsText(ensureSuccess);
+        var request = this.Build();
+        using var response = await this.client.SendAsync(request);
+        if (ensureSuccess && !response.IsSuccessStatusCode)
+        {
+            throw new Exception(response.StatusCode + "\n" + await response.Content.ReadAsStringAsync());
+        }
+        var r = await response.Content.ReadAsStringAsync();
         try
         {
             return System.Text.Json.JsonSerializer.Deserialize<T>(r);
         }
         catch (Exception ex)
         {
-            throw new Exception($"Failed to parse {r}", ex);
+            throw new Exception($"{request.RequestUri}\nFailed to parse {r}", ex);
         }
     }
 

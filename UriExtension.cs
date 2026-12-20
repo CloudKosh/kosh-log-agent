@@ -13,12 +13,12 @@ internal static class UriExtension
         {
             return uri!;
         }
-
-        var ub = new UriBuilder(uri!);
+        var combinedUri = new Uri(uri, path); 
+        var ub = new UriBuilder(combinedUri);
         var search = ub.Query;
         if (!string.IsNullOrEmpty(search))
         {
-            ub = new UriBuilder(new Uri(uri!, path))
+            ub = new UriBuilder(combinedUri)
             {
                 Query = search
             };

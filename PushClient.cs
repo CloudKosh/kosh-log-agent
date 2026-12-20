@@ -131,9 +131,13 @@ internal class PushClient
         if(auth?.Authorization != null)
         {
             Console.WriteLine("Login successful");
+        } else
+        {
+            Console.WriteLine("Login failed");
         }
 
         loginExpires = DateTimeOffset.Now.AddHours(12);
+        loginTask = null;
     }
 
     class LoginResponse
