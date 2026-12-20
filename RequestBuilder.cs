@@ -33,6 +33,11 @@ public class RequestBuilder
         this.Handler = handler;
     }
 
+    public RequestBuilder Clone()
+    {
+        return new RequestBuilder(client, this.Handler);
+    }
+
     public HttpRequestMessage Build()
     {
         var m = Handler(new HttpRequestMessage());

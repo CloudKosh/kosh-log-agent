@@ -14,7 +14,8 @@ namespace DockerLogStoreAgent;
 
 internal class PushClient
 {
-    public RequestBuilder Builder { get; private set; }
+    public RequestBuilder Builder => _Builder.Clone();
+    private RequestBuilder _Builder;
 
     private readonly string agentUrl;
     private readonly HttpClient HttpClient;
@@ -70,7 +71,7 @@ internal class PushClient
 
         this.serverID = hostName;
 
-        this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
+        this._Builder = RequestBuilder.New(this.HttpClient, agentUrl)
             .Query("serverID", this.serverID)
             .Query("hostName", this.hostName)
             .Query("serverGropu", this.serverGroup)
@@ -81,7 +82,7 @@ internal class PushClient
 
     internal void SetHostName(string name)
     {
-        this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
+        this._Builder = RequestBuilder.New(this.HttpClient, agentUrl)
             .Query("serverID", this.serverID)
             .Query("hostName", this.hostName)
             .Query("serverGropu", this.serverGroup)
@@ -125,7 +126,7 @@ internal class PushClient
             })
             .ResponseAs<LoginResponse>();
 
-        this.Builder = builder.Header("Authorization", auth!.Authorization!);
+        this._Builder = builder.Header("Authorization", auth!.Authorization!);
 
         if(auth?.Authorization != null)
         {
