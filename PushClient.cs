@@ -27,7 +27,7 @@ internal class PushClient
 
     private string? accessKeyID;
     private string? secretAccessKey;
-
+    private readonly string namespaceID;
     private DateTimeOffset? loginExpires;
 
     private Task? loginTask;
@@ -43,16 +43,17 @@ internal class PushClient
             var host = Env.GetRequired("LOG_STORE_HOST");
             accessKeyID = Env.GetRequired("LOG_STORE_ACCESS_KEY_ID");
             secretAccessKey = Env.GetRequired("LOG_STORE_SECRET_ACCESS_KEY");
+            namespaceID = Env.GetRequired("LOG_STORE_NAMESPACE_ID");
             serverGroup = Env.Get("LOG_STORE_SERVER_GROUP", "all");
             agentUrl = $"https://{host}/v1/api/servers";
         } else
         {
             var parsed = new UriBuilder(agentUrl);
             var q = QueryHelpers.ParseQuery(parsed.Query);
-            accessKeyID = q["accessKeyID"];
-            secretAccessKey = q["secretAccessKey"];
-            q.TryGetValue("serverGroup", out var g);
-            serverGroup = string.IsNullOrEmpty(g) ? "all" : g!;
+            accessKeyID = q.GetRequiredValue("accessKeyID");
+            secretAccessKey = q.GetRequiredValue("secretAccessKey");
+            namespaceID = q.GetRequiredValue("namespaceID")!;
+            serverGroup = q.GetOrDefaultValue("serverGroup", "all")!;
             parsed.Query = "";
             agentUrl = parsed.ToString();
         }
@@ -72,7 +73,8 @@ internal class PushClient
         this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
             .Query("serverID", this.serverID)
             .Query("hostName", this.hostName)
-            .Query("serverGropu", this.serverGroup);
+            .Query("serverGropu", this.serverGroup)
+            .Query("namespaceID", this.namespaceID);
         this.agentUrl = agentUrl;
 
     }
@@ -82,7 +84,8 @@ internal class PushClient
         this.Builder = RequestBuilder.New(this.HttpClient, agentUrl)
             .Query("serverID", this.serverID)
             .Query("hostName", this.hostName)
-            .Query("serverGropu", this.serverGroup);
+            .Query("serverGropu", this.serverGroup)
+            .Query("namespaceID", this.namespaceID);
     }
 
     public Task Login()
