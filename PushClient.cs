@@ -20,7 +20,7 @@ internal class PushClient
     private readonly string agentUrl;
     private readonly HttpClient HttpClient;
 
-    private string serverID;
+    private string? serverID;
 
     private string hostName;
 
@@ -59,22 +59,14 @@ internal class PushClient
             agentUrl = parsed.ToString();
         }
 
-        var hostName = System.Environment.GetEnvironmentVariable("LOG_STORE_SERVER_ID");
+        this.serverID = Env.Get("LOG_STORE_SERVER_ID");
 
         hostName = Dns.GetHostName();
-        if (string.IsNullOrEmpty(hostName))
-        {
-            hostName = Environment.MachineName;
-        }
-
-        this.hostName = hostName;
-
-        this.serverID = hostName;
 
         this._Builder = RequestBuilder.New(this.HttpClient, agentUrl)
-            .Query("serverID", this.serverID)
+            .Query("serverID", this.serverID ?? "server")
             .Query("hostName", this.hostName)
-            .Query("serverGropu", this.serverGroup)
+            .Query("serverGroup", this.serverGroup)
             .Query("namespaceID", this.namespaceID);
         this.agentUrl = agentUrl;
 
@@ -82,10 +74,11 @@ internal class PushClient
 
     internal void SetHostName(string name)
     {
+        this.serverID = name;
         this._Builder = RequestBuilder.New(this.HttpClient, agentUrl)
             .Query("serverID", this.serverID)
             .Query("hostName", this.hostName)
-            .Query("serverGropu", this.serverGroup)
+            .Query("serverGroup", this.serverGroup)
             .Query("namespaceID", this.namespaceID);
     }
 
@@ -105,9 +98,9 @@ internal class PushClient
     {
 
         var builder = RequestBuilder.New(this.HttpClient, agentUrl)
-            .Query("serverID", this.serverID)
+            .Query("serverID", this.serverID!)
             .Query("hostName", this.hostName)
-            .Query("serverGropu", this.serverGroup)
+            .Query("serverGroup", this.serverGroup)
             .Query("namespaceID", this.namespaceID);
 
         var nonce = await builder.Get("/v1/api/auth/nonce").ResponseAsText();
