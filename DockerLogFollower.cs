@@ -506,7 +506,7 @@ public static class DockerLogParser
             DateTimeOffset.TryParse(
                 line.AsSpan(0, spaceIndex),
                 CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
+                DateTimeStyles.AssumeUniversal,
                 out DateTimeOffset timestamp))
         {
             return (timestamp, line[(spaceIndex + 1)..]);
