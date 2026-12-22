@@ -27,20 +27,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels) for Docker
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=sha
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
+      - name: Build and push
+        id: build-docker
+        uses: docker/build-push-action@f2a1d5e99d037542a71f64918e516c093c6f3fc4
         with:
           context: .
+          file: ./Dockerfile
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: |
+            ghcr.io/cloudkosh/kosh-log-agent:latest
+            ghcr.io/cloudkosh/kosh-log-agent:${{ github.ref_name }}
+          cache-from: type=gha,scope=kosh-log-agent
+          cache-to: type=gha,mode=max,scope=kosh-log-agent
+          labels: |
+            org.opencontainers.image.title=Cloud Kosh Docker Log Agent
+            org.opencontainers.image.description=This container uploads all docker container logs to cloud kosh server
+            org.opencontainers.image.source=https://github.com/cloudkosh/kosh-log-agent
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+
+      - name: Clean up old core releases
+        uses: dataaxiom/ghcr-cleanup-action@v1
+        with:
+          package: kosh-log-agent
+          keep-n-tagged: 5
+          exclude-tags: latest
+          delete-untagged: true
+
