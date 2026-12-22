@@ -28,7 +28,7 @@ internal class PushClient
 
     private string? accessKeyID;
     private string? secretAccessKey;
-    private readonly string namespaceID;
+    private readonly string metricGroupID;
     private DateTimeOffset? loginExpires;
 
     private Task? loginTask;
@@ -44,7 +44,7 @@ internal class PushClient
             var host = Env.GetRequired("LOG_STORE_HOST");
             accessKeyID = Env.GetRequired("LOG_STORE_ACCESS_KEY_ID");
             secretAccessKey = Env.GetRequired("LOG_STORE_SECRET_ACCESS_KEY");
-            namespaceID = Env.GetRequired("LOG_STORE_NAMESPACE_ID");
+            metricGroupID = Env.GetRequired("LOG_STORE_METRIC_GROUP_ID");
             serverGroup = Env.Get("LOG_STORE_SERVER_GROUP", "all");
             agentUrl = $"https://{host}/v1/api/servers/";
         } else
@@ -53,7 +53,7 @@ internal class PushClient
             var q = QueryHelpers.ParseQuery(parsed.Query);
             accessKeyID = q.GetRequiredValue("accessKeyID");
             secretAccessKey = q.GetRequiredValue("secretAccessKey");
-            namespaceID = q.GetRequiredValue("namespaceID")!;
+            metricGroupID = q.GetRequiredValue("namespaceID")!;
             serverGroup = q.GetOrDefaultValue("serverGroup", "all")!;
             parsed.Query = "";
             agentUrl = parsed.ToString();
@@ -67,7 +67,7 @@ internal class PushClient
             .Query("serverID", this.serverID ?? "server")
             .Query("hostName", this.hostName)
             .Query("serverGroup", this.serverGroup)
-            .Query("namespaceID", this.namespaceID);
+            .Query("metricGroupID", this.metricGroupID);
         this.agentUrl = agentUrl;
 
     }
@@ -79,7 +79,7 @@ internal class PushClient
             .Query("serverID", this.serverID)
             .Query("hostName", this.hostName)
             .Query("serverGroup", this.serverGroup)
-            .Query("namespaceID", this.namespaceID);
+            .Query("metricGroupID", this.metricGroupID);
     }
 
     public Task Login()
@@ -101,7 +101,7 @@ internal class PushClient
             .Query("serverID", this.serverID!)
             .Query("hostName", this.hostName)
             .Query("serverGroup", this.serverGroup)
-            .Query("namespaceID", this.namespaceID);
+            .Query("metricGroupID", this.metricGroupID);
 
         var nonce = await builder.Get("/v1/api/auth/nonce").ResponseAsText();
 
