@@ -13,33 +13,48 @@ namespace DockerLogStoreAgent;
 internal class ContainerLogger
 {
     private readonly PushClient client;
-    private readonly ConcurrentDictionary<string,Lazy<Task>> cache;
+    private readonly ConcurrentDictionary<string,Lazy<Task>> logCache;
+    private readonly ConcurrentDictionary<string, Lazy<Task>> statCache;
 
     public ContainerLogger(PushClient client)
     {
         this.client = client;
-        this.cache = new ();
+        this.logCache = new ();
+        statCache = new ();
     }
 
     internal void StartLogging(DockerClient client, string id, string state, string containerName)
     {
-        var v = cache.GetOrAdd(id, (k) => new (async () =>
+        var v = logCache.GetOrAdd(id, (k) => new (async () =>
         {
             try
             {
-                await Task.WhenAll(
-                    StartLoggingAsync(client, id, state, containerName),
-                    StartStatsAsync(client, id, state, containerName)
-                );
+                await StartLoggingAsync(client, id, state, containerName);
             }
             catch (Exception ex)
             {
                 Console.WriteLine(ex);
             }
-            cache.TryRemove(id, out var n);
+            logCache.TryRemove(id, out var n);
         }));
 
         Task.Run(() => v.Value);
+
+        v = statCache.GetOrAdd(id, (k) => new(async () =>
+        {
+            try
+            {
+                await StartStatsAsync(client, id, state, containerName);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex);
+            }
+            statCache.TryRemove(id, out var n);
+        }));
+
+        Task.Run(() => v.Value);
+
     }
 
     private async Task<string> StartStatsAsync(DockerClient client, string containerID, string state, string containerName)
