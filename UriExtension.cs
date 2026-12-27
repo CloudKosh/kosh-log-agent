@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace DockerLogStoreAgent;
+namespace KoshLogAgent;
 
 internal static class UriExtension
 {
@@ -13,7 +13,7 @@ internal static class UriExtension
         {
             return uri!;
         }
-        var combinedUri = new Uri(uri, path); 
+K        var combinedUri = new Uri(uri, path); 
         var ub = new UriBuilder(combinedUri);
         var search = ub.Query;
         if (!string.IsNullOrEmpty(search))

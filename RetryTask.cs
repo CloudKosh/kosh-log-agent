@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace DockerLogStoreAgent;
+namespace KoshLogAgent;
 
 internal static class RetryTask
 {

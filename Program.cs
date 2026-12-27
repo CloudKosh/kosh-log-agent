@@ -2,7 +2,7 @@
 using Microsoft.Extensions.Hosting;
 
 
-namespace DockerLogStoreAgent;
+namespace KoshLogAgent;
 
 internal class Program
 {

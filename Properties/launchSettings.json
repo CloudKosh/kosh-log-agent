@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "DockerLogStoreAgent": {
+    "KoshLogAgent": {
       "commandName": "Project"
     },
     "Container (Dockerfile)": {

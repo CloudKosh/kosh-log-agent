@@ -4,7 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.SymbolStore;
 
-namespace DockerLogStoreAgent;
+namespace KoshLogAgent;
 
 internal class DockerListener : BackgroundService
 {

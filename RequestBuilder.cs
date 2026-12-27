@@ -5,7 +5,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Xml.Linq;
 
-namespace DockerLogStoreAgent;
+namespace KoshLogAgent;
 
 public class RequestInfo
 {

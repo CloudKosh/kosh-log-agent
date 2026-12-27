@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace DockerLogStoreAgent;
+namespace KoshLogAgent;
 
 public class Env
 {
