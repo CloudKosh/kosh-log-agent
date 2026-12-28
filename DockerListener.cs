@@ -8,11 +8,16 @@ namespace KoshLogAgent;
 
 internal class DockerListener : BackgroundService
 {
+    private readonly DockerClient client;
     private readonly PushClient pushClient;
     private readonly ContainerLogger containerLogger;
 
-    public DockerListener(PushClient pushClient, ContainerLogger containerLogger)
+    public DockerListener(
+        DockerService dockerService,
+        PushClient pushClient,
+        ContainerLogger containerLogger)
     {
+        this.client = dockerService.DockerClient;
         this.pushClient = pushClient;
         this.containerLogger = containerLogger;
     }
@@ -35,9 +40,6 @@ internal class DockerListener : BackgroundService
 
     private async Task FetchDockerContainers(CancellationToken stoppingToken)
     {
-        DockerClient client = new DockerClientConfiguration(
-           new Uri("unix:///var/run/docker.sock"))
-          .CreateClient();
 
         // since we may be inside a container
         // we should get system info from the docker host

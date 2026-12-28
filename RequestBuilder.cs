@@ -42,7 +42,7 @@ public class RequestInfo
         {
             var (value, encode) = q;
             var prefix = search.Length > 0 ? '&' : '?';
-            search += $"{prefix}{key.EscapeUriComponent()}={(encode ? value.EscapeUriComponent() : value)}&";
+            search += $"{prefix}{key.EscapeUriComponent()}={(encode ? value.EscapeUriComponent() : value)}";
         }
         uri.Query = search;
         request.RequestUri = uri.Uri;
@@ -107,10 +107,13 @@ public class RequestBuilder
         return response;
     }
 
-    public async Task<string> ResponseAsText(bool ensureSuccess = true)
+    public async Task<string> ResponseAsText(bool ensureSuccess = true, bool log = false)
     {
         var request = this.Build();
-        // Console.WriteLine($"{request.Method}: {request.RequestUri}");
+        if (log)
+        {
+            Console.WriteLine($"{request.Method}: {request.RequestUri}");
+        }
         using var response = await this.client.SendAsync(request);
         if (!response.IsSuccessStatusCode)
         {

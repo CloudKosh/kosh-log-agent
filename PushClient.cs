@@ -29,11 +29,14 @@ internal class PushClient
     private string? accessKeyID;
     private string? secretAccessKey;
     private readonly string metricGroupID;
+    private readonly DockerService dockerService;
     private DateTimeOffset? loginExpires;
 
     private Task? loginTask;
 
-    public PushClient()
+    private CancellationTokenSource? loginExpiresTokenSource;
+
+    public PushClient(DockerService dockerService)
     {
         HttpClient = new HttpClient();
 
@@ -69,7 +72,7 @@ internal class PushClient
             .Query("serverGroup", this.serverGroup)
             .Query("metricGroupID", this.metricGroupID);
         this.agentUrl = agentUrl;
-
+        this.dockerService = dockerService;
     }
 
     internal void SetHostName(string name)
@@ -129,8 +132,33 @@ internal class PushClient
             Console.WriteLine("Login failed");
         }
 
-        loginExpires = DateTimeOffset.Now.AddHours(12);
+        var expires = DateTimeOffset.Now.AddHours(12);
+        loginExpires = expires;
+        this.loginExpiresTokenSource = new CancellationTokenSource(TimeSpan.FromHours(12).Add(TimeSpan.FromSeconds(-15)));
+
+        _ = Task.Run(() => this.PollForCommands(this.loginExpiresTokenSource.Token));
+
         loginTask = null;
+    }
+
+    async Task PollForCommands(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                using var listener = new KoshCommandListener(this.Builder, this.dockerService, this);
+                await listener.RunAsync(token);
+            }
+            catch (Exception ex)
+            {
+                if(ex is OperationCanceledException || ex is TaskCanceledException)
+                {
+                    break;
+                }
+                Console.WriteLine(ex);
+            }
+        }
     }
 
     class LoginResponse

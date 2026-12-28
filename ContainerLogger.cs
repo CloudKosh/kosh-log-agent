@@ -40,7 +40,7 @@ internal class ContainerLogger
 
         Task.Run(() => v.Value);
 
-        v = statCache.GetOrAdd(id, (k) => new(async () =>
+        var sv = statCache.GetOrAdd(id, (k) => new(async () =>
         {
             try
             {
@@ -53,7 +53,7 @@ internal class ContainerLogger
             statCache.TryRemove(id, out var n);
         }));
 
-        Task.Run(() => v.Value);
+        Task.Run(() => sv.Value);
 
     }
 

@@ -17,6 +17,7 @@ internal class Program
 
             // Register your services here
             services.AddHostedService<DockerListener>();
+            services.AddSingleton<DockerService>();
             services.AddSingleton<PushClient>();
             services.AddSingleton<ContainerLogger>();
 
