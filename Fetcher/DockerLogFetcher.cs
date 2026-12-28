@@ -14,7 +14,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace KoshLogAgent;
+namespace KoshLogAgent.Fetcher;
 
 public enum DockerStreamType : byte
 {
@@ -29,17 +29,13 @@ public readonly record struct DockerLogEntry(
     List<string> Lines
 );
 
-public readonly record struct ContainerStatsSample(
-    string ContainerId,
-    DateTimeOffset Timestamp,
-    double AvgCpuPercent,
-    ulong MemoryUsedBytes,
-    ulong MemoryLimitBytes,
-    double MemoryPercent
-);
-
-public sealed class DockerLogFollower : IDisposable
+public sealed class DockerLogFetcher
 {
+    private readonly DockerService dockerService;
+    private readonly HttpClient client;
+
+    private TimeSpan _reconnectDelay = TimeSpan.FromSeconds(2);
+
     private sealed record HttpStreamLease(Stream Stream, HttpResponseMessage Response) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
@@ -49,53 +45,15 @@ public sealed class DockerLogFollower : IDisposable
         }
     }
 
-    private readonly record struct CpuBaseline(ulong TotalUsage, ulong SystemCpuUsage);
-
-    private readonly HttpClient _client;
-    private readonly bool _ownsClient;
-    private readonly string _containerId;
-    private readonly TimeSpan _reconnectDelay;
-
-    public DockerLogFollower(
-        string containerId,
-        HttpClient? client = null,
-        string socketPath = "/var/run/docker.sock",
-        TimeSpan? reconnectDelay = null)
+    public DockerLogFetcher(
+        DockerService dockerService)
     {
-        _containerId = containerId;
-        _ownsClient = client is null;
-        _client = client ?? CreateDockerUnixClient(socketPath);
-        _reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(2);
-    }
-
-    public static HttpClient CreateDockerUnixClient(string socketPath = "/var/run/docker.sock")
-    {
-        var handler = new SocketsHttpHandler
-        {
-            ConnectCallback = async (_, cancellationToken) =>
-            {
-                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                try
-                {
-                    await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), cancellationToken);
-                    return new NetworkStream(socket, ownsSocket: true);
-                }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
-                }
-            }
-        };
-
-        return new HttpClient(handler)
-        {
-            BaseAddress = new Uri("http://docker"),
-            Timeout = Timeout.InfiniteTimeSpan
-        };
+        this.dockerService = dockerService;
+        this.client = dockerService.DockerHttpClient;
     }
 
     public async IAsyncEnumerable<DockerLogEntry> FollowAsync(
+        string containerID,
         DateTimeOffset? startFrom = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -105,14 +63,14 @@ public sealed class DockerLogFollower : IDisposable
         while (!cancellationToken.IsCancellationRequested)
         {
             long sinceUnixSeconds = cursor.ToUnixTimeSeconds();
-            await using var lease = await FetchStreamAsync(sinceUnixSeconds, cancellationToken);
+            await using var lease = await FetchStreamAsync(containerID, sinceUnixSeconds, cancellationToken);
 
             if (lease is null)
             {
                 if (cancellationToken.IsCancellationRequested)
                     yield break;
 
-                if (await IsContainerRunningAsync(cancellationToken) == false)
+                if (await IsContainerRunningAsync(containerID, cancellationToken) == false)
                     yield break;
 
                 await DelaySafeAsync(_reconnectDelay, cancellationToken);
@@ -194,104 +152,25 @@ public sealed class DockerLogFollower : IDisposable
                     await enumerator.DisposeAsync();
             }
 
-            if (cleanEof && await IsContainerRunningAsync(cancellationToken) != true)
+            if (cleanEof && await IsContainerRunningAsync(contain erID, cancellationToken) != true)
                 yield break;
 
             await DelaySafeAsync(_reconnectDelay, cancellationToken);
         }
     }
 
-    public async IAsyncEnumerable<ContainerStatsSample> SampleStatsAsync(
-        TimeSpan? interval = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        CpuBaseline? baseline = null;
-        using var timer = new PeriodicTimer(interval ?? TimeSpan.FromSeconds(5));
-
-        var initial = await FetchStatsSnapshotAsync(cancellationToken);
-        if (initial is not null && initial.CpuStats.SystemCpuUsage > 0)
-        {
-            baseline = new CpuBaseline(
-                initial.CpuStats.CpuUsage.TotalUsage,
-                initial.CpuStats.SystemCpuUsage);
-        }
-        else if (await IsContainerRunningAsync(cancellationToken) == false)
-        {
-            yield break;
-        }
-
-        while (await WaitForNextTickSafeAsync(timer, cancellationToken))
-        {
-            var raw = await FetchStatsSnapshotAsync(cancellationToken);
-
-            if (raw is null || raw.CpuStats.SystemCpuUsage == 0)
-            {
-                if (await IsContainerRunningAsync(cancellationToken) == false)
-                    yield break;
-
-                baseline = null;
-                continue;
-            }
-
-            ulong currentTotal = raw.CpuStats.CpuUsage.TotalUsage;
-            ulong currentSystem = raw.CpuStats.SystemCpuUsage;
-
-            if (baseline is not { } prev ||
-                currentTotal < prev.TotalUsage ||
-                currentSystem <= prev.SystemCpuUsage)
-            {
-                baseline = new CpuBaseline(currentTotal, currentSystem);
-                continue;
-            }
-
-            ulong cpuDelta = currentTotal - prev.TotalUsage;
-            ulong systemDelta = currentSystem - prev.SystemCpuUsage;
-
-            int onlineCpus = raw.CpuStats.OnlineCpus > 0
-                ? raw.CpuStats.OnlineCpus
-                : raw.CpuStats.CpuUsage.PercpuUsage?.Count ?? 1;
-
-            double avgCpuPercent = ((double)cpuDelta / systemDelta) * onlineCpus * 100.0;
-            baseline = new CpuBaseline(currentTotal, currentSystem);
-
-            ulong cacheBytes = 0;
-            if (raw.MemoryStats.Stats is not null &&
-                !raw.MemoryStats.Stats.TryGetValue("inactive_file", out cacheBytes))
-            {
-                raw.MemoryStats.Stats.TryGetValue("cache", out cacheBytes);
-            }
-
-            ulong usedMemory = raw.MemoryStats.Usage > cacheBytes
-                ? raw.MemoryStats.Usage - cacheBytes
-                : raw.MemoryStats.Usage;
-
-            ulong limitMemory = raw.MemoryStats.Limit;
-            double memoryPercent = limitMemory > 0
-                ? ((double)usedMemory / limitMemory) * 100.0
-                : 0.0;
-
-            yield return new ContainerStatsSample(
-                ContainerId: _containerId,
-                Timestamp: DateTimeOffset.UtcNow,
-                AvgCpuPercent: Math.Round(avgCpuPercent, 2),
-                MemoryUsedBytes: usedMemory,
-                MemoryLimitBytes: limitMemory,
-                MemoryPercent: Math.Round(memoryPercent, 2)
-            );
-        }
-    }
-
     private async Task<HttpStreamLease?> FetchStreamAsync(
+        string containerID,
         long sinceUnixSeconds,
         CancellationToken cancellationToken)
     {
-        string url = $"/containers/{_containerId}/logs" +
+        string url = $"/containers/{containerID}/logs" +
                      $"?stdout=true&stderr=true&timestamps=true&follow=true&since={sinceUnixSeconds}";
 
         HttpResponseMessage? response = null;
         try
         {
-            response = await _client.GetAsync(
+            response = await client.GetAsync(
                 url,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
@@ -307,30 +186,11 @@ public sealed class DockerLogFollower : IDisposable
         }
     }
 
-    private async Task<OneShotStatsResponse?> FetchStatsSnapshotAsync(CancellationToken cancellationToken)
-    {
-        string url = $"/containers/{_containerId}/stats?stream=false&one-shot=true";
-
-        try
-        {
-            using var response = await _client.GetAsync(url, cancellationToken);
-            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict)
-                return null;
-
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<OneShotStatsResponse>(cancellationToken);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private async Task<bool?> IsContainerRunningAsync(CancellationToken cancellationToken)
+    private async Task<bool?> IsContainerRunningAsync(string containerID, CancellationToken cancellationToken)
     {
         try
         {
-            using var response = await _client.GetAsync($"/containers/{_containerId}/json", cancellationToken);
+            using var response = await client.GetAsync($"/containers/{containerID}/json", cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
                 return false;
 
@@ -371,14 +231,6 @@ public sealed class DockerLogFollower : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        if (_ownsClient)
-        {
-            _client.Dispose();
-        }
-    }
-
     private sealed record ContainerInspectResponse(
         [property: JsonPropertyName("State")] ContainerStateInfo State
     );
@@ -387,27 +239,6 @@ public sealed class DockerLogFollower : IDisposable
         [property: JsonPropertyName("Running")] bool Running
     );
 
-    private sealed record OneShotStatsResponse(
-        [property: JsonPropertyName("cpu_stats")] CpuStats CpuStats,
-        [property: JsonPropertyName("memory_stats")] MemoryStats MemoryStats
-    );
-
-    private sealed record CpuStats(
-        [property: JsonPropertyName("cpu_usage")] CpuUsage CpuUsage,
-        [property: JsonPropertyName("system_cpu_usage")] ulong SystemCpuUsage,
-        [property: JsonPropertyName("online_cpus")] int OnlineCpus
-    );
-
-    private sealed record CpuUsage(
-        [property: JsonPropertyName("total_usage")] ulong TotalUsage,
-        [property: JsonPropertyName("percpu_usage")] List<ulong>? PercpuUsage
-    );
-
-    private sealed record MemoryStats(
-        [property: JsonPropertyName("usage")] ulong Usage,
-        [property: JsonPropertyName("limit")] ulong Limit,
-        [property: JsonPropertyName("stats")] Dictionary<string, ulong>? Stats
-    );
 }
 
 public static class DockerLogParser

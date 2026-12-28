@@ -1,5 +1,6 @@
 ﻿using Docker.DotNet;
 using Docker.DotNet.Models;
+using KoshLogAgent.Fetcher;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.SymbolStore;
@@ -10,12 +11,12 @@ internal class DockerListener : BackgroundService
 {
     private readonly DockerClient client;
     private readonly PushClient pushClient;
-    private readonly ContainerLogger containerLogger;
+    private readonly ContainerLogService containerLogger;
 
     public DockerListener(
         DockerService dockerService,
         PushClient pushClient,
-        ContainerLogger containerLogger)
+        ContainerLogService containerLogger)
     {
         this.client = dockerService.DockerClient;
         this.pushClient = pushClient;

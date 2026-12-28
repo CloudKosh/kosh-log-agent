@@ -1,5 +1,6 @@
 ﻿using Docker.DotNet;
 using Docker.DotNet.Models;
+using KoshLogAgent.Fetcher;
 using Microsoft.AspNetCore.WebUtilities;
 using System;
 using System.Collections.Generic;

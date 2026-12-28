@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using KoshLogAgent.Fetcher;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 
@@ -19,8 +20,9 @@ internal class Program
             services.AddHostedService<DockerListener>();
             services.AddSingleton<DockerService>();
             services.AddSingleton<PushClient>();
-            services.AddSingleton<ContainerLogger>();
-
+            services.AddSingleton<ContainerLogService>();
+            services.AddSingleton<DockerStatsFetcher>();
+            services.AddSingleton<DockerLogFetcher>();
         });
 
         var host = builder.Build();

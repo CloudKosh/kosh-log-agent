@@ -1,4 +1,5 @@
 ﻿using Docker.DotNet;
+using KoshLogAgent.Fetcher;
 using System;
 using System.Collections.Generic;
 using System.Text;
