@@ -9,50 +9,22 @@ internal class ContainerLogService
     private readonly PushClient client;
     private readonly DockerLogFetcher logFetcher;
     private readonly DockerStatsFetcher statsFetcher;
-    private readonly ConcurrentDictionary<string,Lazy<Task>> logCache;
-    private readonly ConcurrentDictionary<string, Lazy<Task>> statCache;
+    private readonly LongRunningTask logTasks;
+    private readonly LongRunningTask statsTasks;
 
     public ContainerLogService(PushClient client, DockerLogFetcher logFetcher, DockerStatsFetcher statsFetcher)
     {
         this.client = client;
         this.logFetcher = logFetcher;
         this.statsFetcher = statsFetcher;
-        this.logCache = new ();
-        statCache = new ();
+        this.logTasks = new ();
+        statsTasks = new ();
     }
 
     internal void StartLogging(DockerClient client, string id, string state, string containerName)
     {
-        var v = logCache.GetOrAdd(id, (k) => new (async () =>
-        {
-            try
-            {
-                await StartLoggingAsync(client, id, state, containerName);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex);
-            }
-            logCache.TryRemove(id, out var n);
-        }));
-
-        Task.Run(() => v.Value);
-
-        var sv = statCache.GetOrAdd(id, (k) => new(async () =>
-        {
-            try
-            {
-                await StartStatsAsync(client, id, state, containerName);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex);
-            }
-            statCache.TryRemove(id, out var n);
-        }));
-
-        Task.Run(() => sv.Value);
-
+        logTasks.Run(id, (k) => StartLoggingAsync(client, id, state, containerName));
+        statsTasks.Run(id, (k) => StartStatsAsync(client, id, state, containerName));
     }
 
     private async Task<string> StartStatsAsync(DockerClient client, string containerID, string state, string containerName)

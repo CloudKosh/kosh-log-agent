@@ -31,7 +31,6 @@ public readonly record struct DockerLogEntry(
 
 public sealed class DockerLogFetcher
 {
-    private readonly DockerService dockerService;
     private readonly HttpClient client;
 
     private TimeSpan _reconnectDelay = TimeSpan.FromSeconds(2);
@@ -48,7 +47,6 @@ public sealed class DockerLogFetcher
     public DockerLogFetcher(
         DockerService dockerService)
     {
-        this.dockerService = dockerService;
         this.client = dockerService.DockerHttpClient;
     }
 
@@ -152,7 +150,7 @@ public sealed class DockerLogFetcher
                     await enumerator.DisposeAsync();
             }
 
-            if (cleanEof && await IsContainerRunningAsync(contain erID, cancellationToken) != true)
+            if (cleanEof && await IsContainerRunningAsync(containerID, cancellationToken) != true)
                 yield break;
 
             await DelaySafeAsync(_reconnectDelay, cancellationToken);
@@ -214,20 +212,6 @@ public sealed class DockerLogFetcher
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-        }
-    }
-
-    private static async ValueTask<bool> WaitForNextTickSafeAsync(
-        PeriodicTimer timer,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await timer.WaitForNextTickAsync(cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return false;
         }
     }
 

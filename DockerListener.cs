@@ -42,6 +42,7 @@ internal class DockerListener : BackgroundService
     private async Task FetchDockerContainers(CancellationToken stoppingToken)
     {
 
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         // since we may be inside a container
         // we should get system info from the docker host
 
@@ -52,7 +53,7 @@ internal class DockerListener : BackgroundService
 
         pushClient.SetHostName(systemInfo.Name);
 
-        while (!stoppingToken.IsCancellationRequested)
+        while (await timer.WaitForNextTickSafeAsync(stoppingToken))
         {
 
             try
@@ -64,8 +65,6 @@ internal class DockerListener : BackgroundService
                 Console.WriteLine(ex.ToString());
             }
 
-            // start logging
-            await Task.Delay(5000);
         }
     }
 

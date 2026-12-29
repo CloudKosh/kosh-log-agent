@@ -26,3 +26,21 @@ internal static class DictionaryExtensions
     }
 
 }
+
+internal static class PeriodicTimerExtensions
+{
+
+    public static async ValueTask<bool> WaitForNextTickSafeAsync(
+        this PeriodicTimer timer,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await timer.WaitForNextTickAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+}

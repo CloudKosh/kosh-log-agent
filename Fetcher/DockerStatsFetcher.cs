@@ -28,25 +28,14 @@ public readonly record struct ContainerStatsSample(
 
 public sealed class DockerStatsFetcher
 {
-    private sealed record HttpStreamLease(Stream Stream, HttpResponseMessage Response) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            await Stream.DisposeAsync();
-            Response.Dispose();
-        }
-    }
 
     private readonly record struct CpuBaseline(ulong TotalUsage, ulong SystemCpuUsage);
 
-    private readonly DockerService dockerService;
     private readonly HttpClient client;
-    private readonly ConcurrentDictionary<string, Lazy<Task>> cache = new ConcurrentDictionary<string, Lazy<Task>>();
 
     public DockerStatsFetcher(
         DockerService dockerService)
     {
-        this.dockerService = dockerService;
         this.client = dockerService.DockerHttpClient;
     }
 
@@ -70,7 +59,7 @@ public sealed class DockerStatsFetcher
             yield break;
         }
 
-        while (await WaitForNextTickSafeAsync(timer, cancellationToken))
+        while (await timer.WaitForNextTickSafeAsync(cancellationToken))
         {
             var raw = await FetchStatsSnapshotAsync(containerID, cancellationToken);
 
@@ -167,20 +156,6 @@ public sealed class DockerStatsFetcher
         catch
         {
             return null;
-        }
-    }
-
-    private static async ValueTask<bool> WaitForNextTickSafeAsync(
-        PeriodicTimer timer,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await timer.WaitForNextTickAsync(cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return false;
         }
     }
 
