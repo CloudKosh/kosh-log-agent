@@ -68,21 +68,19 @@ internal class KoshCommandListener: IDisposable
 
         using var response = await this.builder.Get("commands/").Response();
         using var stream = response.Content.ReadAsStream();
-        using var s = new LineFeedReader(stream);
+        var s = new LineFeedReader(stream);
 
-        for(; ;)
+        await foreach(var @event in s.ReadEvent())
         {
-            var line = await s.ReadLineAsync(token);
-            if(line == null)
+            if(@event.Data == null)
             {
-                break;
+                continue;
             }
-
             ServerCommand? command = null;
 
             try
             {
-                command = System.Text.Json.JsonSerializer.Deserialize<ServerCommand>(line);
+                command = System.Text.Json.JsonSerializer.Deserialize<ServerCommand>(@event.Data);
             } catch (Exception ex)
             {
                 Console.WriteLine(ex);
