@@ -48,7 +48,8 @@ internal class ContainerLogService
                         cpu = item.AvgCpuPercent,
                         memory = item.MemoryPercent,
                         memoryUsed = item.MemoryUsedBytes,
-                        memoryLimit = item.MemoryLimitBytes
+                        memoryLimit = item.MemoryLimitBytes,
+                        uptime = item.UptimeSeconds
 
                     }).ResponseAsText(false);
             }
