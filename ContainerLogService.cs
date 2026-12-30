@@ -32,28 +32,9 @@ internal class ContainerLogService
     {
         try
         {
+            var options = new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
             await foreach (var item in statsFetcher.SampleStatsAsync(containerID))
             {
-
-                if(item.CreatedAt != null || item.StartedAt != null)
-                {
-                    await this.client.Builder
-                        .Put("metrics")
-                        .Body(new
-                        {
-                            containerID,
-                            container = containerName,
-                            status = state,
-                            time = item.Timestamp,
-                            cpu = item.AvgCpuPercent,
-                            memory = item.MemoryPercent,
-                            memoryUsed = item.MemoryUsedBytes,
-                            memoryLimit = item.MemoryLimitBytes,
-                            started = item.StartedAt,
-                            created = item.CreatedAt
-                        }).ResponseAsText(false);
-                    continue;
-                }
 
                 // try three times...
                 // RetryTask.Retry(async () =>
@@ -69,7 +50,10 @@ internal class ContainerLogService
                         memory = item.MemoryPercent,
                         memoryUsed = item.MemoryUsedBytes,
                         memoryLimit = item.MemoryLimitBytes,
-                    }).ResponseAsText(false);
+                        started = item.StartedAt,
+                        created = item.CreatedAt,
+                        version = item.Version
+                    }, options).ResponseAsText(false);
             }
 
         }

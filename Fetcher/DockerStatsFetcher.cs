@@ -19,11 +19,14 @@ public readonly record struct ContainerStatsSample(
     ulong MemoryLimitBytes,
     double MemoryPercent,
     DateTimeOffset? CreatedAt,
-    DateTimeOffset? StartedAt
+    DateTimeOffset? StartedAt,
+    string? Version
 );
 
 public sealed class DockerStatsFetcher
 {
+    private const string VersionLabelKey = "org.opencontainers.image.version";
+
     private readonly record struct CpuBaseline(ulong TotalUsage, ulong SystemCpuUsage);
 
     private readonly HttpClient client;
@@ -41,6 +44,7 @@ public sealed class DockerStatsFetcher
         CpuBaseline? baseline = null;
         DateTimeOffset? pendingCreatedAt = null;
         DateTimeOffset? pendingStartedAt = null;
+        string? pendingVersion = null;
         bool metadataSent = false;
 
         using var timer = new PeriodicTimer(interval ?? TimeSpan.FromSeconds(5));
@@ -51,8 +55,7 @@ public sealed class DockerStatsFetcher
 
         if (initialInspect is { State.Running: true })
         {
-            pendingCreatedAt = ParseDockerTimestamp(initialInspect.Created);
-            pendingStartedAt = ParseDockerTimestamp(initialInspect.State.StartedAt);
+            ApplyInspectMetadata(initialInspect, out pendingCreatedAt, out pendingStartedAt, out pendingVersion);
         }
 
         var initial = await FetchStatsSnapshotAsync(containerID, cancellationToken);
@@ -75,8 +78,7 @@ public sealed class DockerStatsFetcher
 
                 if (inspect is { State.Running: true })
                 {
-                    pendingCreatedAt = ParseDockerTimestamp(inspect.Created);
-                    pendingStartedAt = ParseDockerTimestamp(inspect.State.StartedAt);
+                    ApplyInspectMetadata(inspect, out pendingCreatedAt, out pendingStartedAt, out pendingVersion);
                     metadataSent = false;
                 }
 
@@ -91,14 +93,12 @@ public sealed class DockerStatsFetcher
                 currentTotal < prev.TotalUsage ||
                 currentSystem <= prev.SystemCpuUsage)
             {
-                // If CPU counters reset (e.g. rapid container restart), re-fetch timestamps to emit once
                 if (baseline is not null)
                 {
                     var inspect = await InspectContainerAsync(containerID, cancellationToken);
                     if (inspect is { State.Running: true })
                     {
-                        pendingCreatedAt = ParseDockerTimestamp(inspect.Created);
-                        pendingStartedAt = ParseDockerTimestamp(inspect.State.StartedAt);
+                        ApplyInspectMetadata(inspect, out pendingCreatedAt, out pendingStartedAt, out pendingVersion);
                         metadataSent = false;
                     }
                 }
@@ -107,14 +107,12 @@ public sealed class DockerStatsFetcher
                 continue;
             }
 
-            // Fallback in case the initial inspect call failed transiently
             if (!metadataSent && pendingStartedAt is null)
             {
                 var inspect = await InspectContainerAsync(containerID, cancellationToken);
                 if (inspect is { State.Running: true })
                 {
-                    pendingCreatedAt = ParseDockerTimestamp(inspect.Created);
-                    pendingStartedAt = ParseDockerTimestamp(inspect.State.StartedAt);
+                    ApplyInspectMetadata(inspect, out pendingCreatedAt, out pendingStartedAt, out pendingVersion);
                 }
             }
 
@@ -146,6 +144,7 @@ public sealed class DockerStatsFetcher
 
             DateTimeOffset? createdAtToEmit = metadataSent ? null : pendingCreatedAt;
             DateTimeOffset? startedAtToEmit = metadataSent ? null : pendingStartedAt;
+            string? versionToEmit = metadataSent ? null : pendingVersion;
             metadataSent = true;
 
             yield return new ContainerStatsSample(
@@ -156,8 +155,27 @@ public sealed class DockerStatsFetcher
                 MemoryLimitBytes: limitMemory,
                 MemoryPercent: Math.Round(memoryPercent, 2),
                 CreatedAt: createdAtToEmit,
-                StartedAt: startedAtToEmit
+                StartedAt: startedAtToEmit,
+                Version: versionToEmit
             );
+        }
+    }
+
+    private static void ApplyInspectMetadata(
+        ContainerInspectResponse inspect,
+        out DateTimeOffset? createdAt,
+        out DateTimeOffset? startedAt,
+        out string? version)
+    {
+        createdAt = ParseDockerTimestamp(inspect.Created);
+        startedAt = ParseDockerTimestamp(inspect.State.StartedAt);
+
+        version = null;
+        if (inspect.Config?.Labels is not null &&
+            inspect.Config.Labels.TryGetValue(VersionLabelKey, out var rawVersion) &&
+            !string.IsNullOrWhiteSpace(rawVersion))
+        {
+            version = rawVersion;
         }
     }
 
@@ -203,7 +221,12 @@ public sealed class DockerStatsFetcher
         {
             using var response = await client.GetAsync($"/containers/{containerID}/json", cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
-                return new ContainerInspectResponse(Created: null, State: new ContainerStateInfo(Running: false, StartedAt: null));
+            {
+                return new ContainerInspectResponse(
+                    Created: null,
+                    State: new ContainerStateInfo(Running: false, StartedAt: null),
+                    Config: null);
+            }
 
             if (!response.IsSuccessStatusCode)
                 return null;
@@ -218,12 +241,17 @@ public sealed class DockerStatsFetcher
 
     private sealed record ContainerInspectResponse(
         [property: JsonPropertyName("Created")] string? Created,
-        [property: JsonPropertyName("State")] ContainerStateInfo State
+        [property: JsonPropertyName("State")] ContainerStateInfo State,
+        [property: JsonPropertyName("Config")] ContainerConfigInfo? Config
     );
 
     private sealed record ContainerStateInfo(
         [property: JsonPropertyName("Running")] bool Running,
         [property: JsonPropertyName("StartedAt")] string? StartedAt
+    );
+
+    private sealed record ContainerConfigInfo(
+        [property: JsonPropertyName("Labels")] Dictionary<string, string>? Labels
     );
 
     private sealed record OneShotStatsResponse(
@@ -244,7 +272,7 @@ public sealed class DockerStatsFetcher
 
     private sealed record MemoryStats(
         [property: JsonPropertyName("usage")] ulong Usage,
-        [property: JsonPropertyName("limit")] ulong Limit,
-        [property: JsonPropertyName("stats")] Dictionary<string, ulong>? Stats
-    );
+[property: JsonPropertyName("limit")] ulong Limit,
+[property: JsonPropertyName("stats")] Dictionary<string, ulong>? Stats
+);
 }
