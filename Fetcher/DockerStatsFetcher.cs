@@ -18,7 +18,8 @@ public readonly record struct ContainerStatsSample(
     ulong MemoryUsedBytes,
     ulong MemoryLimitBytes,
     double MemoryPercent,
-    double UptimeSeconds // <-- Added container age in seconds
+    DateTimeOffset? CreatedAt,
+    DateTimeOffset? StartedAt
 );
 
 public sealed class DockerStatsFetcher
@@ -38,15 +39,21 @@ public sealed class DockerStatsFetcher
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         CpuBaseline? baseline = null;
-        DateTimeOffset? startedAt = null;
+        DateTimeOffset? pendingCreatedAt = null;
+        DateTimeOffset? pendingStartedAt = null;
+        bool metadataSent = false;
+
         using var timer = new PeriodicTimer(interval ?? TimeSpan.FromSeconds(5));
 
-        var initialInspect = await GetContainerStateAsync(containerID, cancellationToken);
-        if (initialInspect is { Running: false })
+        var initialInspect = await InspectContainerAsync(containerID, cancellationToken);
+        if (initialInspect is { State.Running: false })
             yield break;
 
-        if (initialInspect is { Running: true })
-            startedAt = ParseStartedAt(initialInspect.StartedAt);
+        if (initialInspect is { State.Running: true })
+        {
+            pendingCreatedAt = ParseDockerTimestamp(initialInspect.Created);
+            pendingStartedAt = ParseDockerTimestamp(initialInspect.State.StartedAt);
+        }
 
         var initial = await FetchStatsSnapshotAsync(containerID, cancellationToken);
         if (initial is not null && initial.CpuStats.SystemCpuUsage > 0)
@@ -62,12 +69,16 @@ public sealed class DockerStatsFetcher
 
             if (raw is null || raw.CpuStats.SystemCpuUsage == 0)
             {
-                var state = await GetContainerStateAsync(containerID, cancellationToken);
-                if (state is { Running: false })
+                var inspect = await InspectContainerAsync(containerID, cancellationToken);
+                if (inspect is { State.Running: false })
                     yield break;
 
-                if (state is { Running: true })
-                    startedAt = ParseStartedAt(state.StartedAt);
+                if (inspect is { State.Running: true })
+                {
+                    pendingCreatedAt = ParseDockerTimestamp(inspect.Created);
+                    pendingStartedAt = ParseDockerTimestamp(inspect.State.StartedAt);
+                    metadataSent = false;
+                }
 
                 baseline = null;
                 continue;
@@ -80,21 +91,31 @@ public sealed class DockerStatsFetcher
                 currentTotal < prev.TotalUsage ||
                 currentSystem <= prev.SystemCpuUsage)
             {
-                // If CPU counters reset (e.g. rapid container restart), refresh StartedAt
-                var state = await GetContainerStateAsync(containerID, cancellationToken);
-                if (state is { Running: true })
-                    startedAt = ParseStartedAt(state.StartedAt);
+                // If CPU counters reset (e.g. rapid container restart), re-fetch timestamps to emit once
+                if (baseline is not null)
+                {
+                    var inspect = await InspectContainerAsync(containerID, cancellationToken);
+                    if (inspect is { State.Running: true })
+                    {
+                        pendingCreatedAt = ParseDockerTimestamp(inspect.Created);
+                        pendingStartedAt = ParseDockerTimestamp(inspect.State.StartedAt);
+                        metadataSent = false;
+                    }
+                }
 
                 baseline = new CpuBaseline(currentTotal, currentSystem);
                 continue;
             }
 
             // Fallback in case the initial inspect call failed transiently
-            if (startedAt is null)
+            if (!metadataSent && pendingStartedAt is null)
             {
-                var state = await GetContainerStateAsync(containerID, cancellationToken);
-                if (state is { Running: true })
-                    startedAt = ParseStartedAt(state.StartedAt);
+                var inspect = await InspectContainerAsync(containerID, cancellationToken);
+                if (inspect is { State.Running: true })
+                {
+                    pendingCreatedAt = ParseDockerTimestamp(inspect.Created);
+                    pendingStartedAt = ParseDockerTimestamp(inspect.State.StartedAt);
+                }
             }
 
             ulong cpuDelta = currentTotal - prev.TotalUsage;
@@ -123,35 +144,34 @@ public sealed class DockerStatsFetcher
                 ? ((double)usedMemory / limitMemory) * 100.0
                 : 0.0;
 
-            var now = DateTimeOffset.UtcNow;
-            double uptimeSeconds = startedAt.HasValue
-                ? Math.Max(0.0, (now - startedAt.Value).TotalSeconds)
-                : 0.0;
+            DateTimeOffset? createdAtToEmit = metadataSent ? null : pendingCreatedAt;
+            DateTimeOffset? startedAtToEmit = metadataSent ? null : pendingStartedAt;
+            metadataSent = true;
 
             yield return new ContainerStatsSample(
                 ContainerId: containerID,
-                Timestamp: now,
+                Timestamp: DateTimeOffset.UtcNow,
                 AvgCpuPercent: Math.Round(avgCpuPercent, 2),
                 MemoryUsedBytes: usedMemory,
                 MemoryLimitBytes: limitMemory,
                 MemoryPercent: Math.Round(memoryPercent, 2),
-                UptimeSeconds: Math.Round(uptimeSeconds, 2)
+                CreatedAt: createdAtToEmit,
+                StartedAt: startedAtToEmit
             );
         }
     }
 
-    private static DateTimeOffset? ParseStartedAt(string? startedAtRaw)
+    private static DateTimeOffset? ParseDockerTimestamp(string? rawTimestamp)
     {
-        if (string.IsNullOrWhiteSpace(startedAtRaw))
+        if (string.IsNullOrWhiteSpace(rawTimestamp))
             return null;
 
         if (DateTimeOffset.TryParse(
-            startedAtRaw,
+            rawTimestamp,
             CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
             out var parsed))
         {
-            // Docker uses year 0001 ("0001-01-01T00:00:00Z") when a container has never started
             return parsed.Year > 1 ? parsed : null;
         }
 
@@ -177,19 +197,18 @@ public sealed class DockerStatsFetcher
         }
     }
 
-    private async Task<ContainerStateInfo?> GetContainerStateAsync(string containerID, CancellationToken cancellationToken)
+    private async Task<ContainerInspectResponse?> InspectContainerAsync(string containerID, CancellationToken cancellationToken)
     {
         try
         {
             using var response = await client.GetAsync($"/containers/{containerID}/json", cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
-                return new ContainerStateInfo(Running: false, StartedAt: null);
+                return new ContainerInspectResponse(Created: null, State: new ContainerStateInfo(Running: false, StartedAt: null));
 
             if (!response.IsSuccessStatusCode)
                 return null;
 
-            var inspect = await response.Content.ReadFromJsonAsync<ContainerInspectResponse>(cancellationToken);
-            return inspect?.State;
+            return await response.Content.ReadFromJsonAsync<ContainerInspectResponse>(cancellationToken);
         }
         catch
         {
@@ -198,6 +217,7 @@ public sealed class DockerStatsFetcher
     }
 
     private sealed record ContainerInspectResponse(
+        [property: JsonPropertyName("Created")] string? Created,
         [property: JsonPropertyName("State")] ContainerStateInfo State
     );
 

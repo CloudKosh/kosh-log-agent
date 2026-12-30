@@ -1,6 +1,7 @@
 ﻿using Docker.DotNet;
 using KoshLogAgent.Fetcher;
 using System.Collections.Concurrent;
+using System.Text.Json;
 
 namespace KoshLogAgent;
 
@@ -29,11 +30,30 @@ internal class ContainerLogService
 
     private async Task<string> StartStatsAsync(DockerClient client, string containerID, string state, string containerName)
     {
-
         try
         {
             await foreach (var item in statsFetcher.SampleStatsAsync(containerID))
             {
+
+                if(item.CreatedAt != null || item.StartedAt != null)
+                {
+                    await this.client.Builder
+                        .Put("metrics")
+                        .Body(new
+                        {
+                            containerID,
+                            container = containerName,
+                            status = state,
+                            time = item.Timestamp,
+                            cpu = item.AvgCpuPercent,
+                            memory = item.MemoryPercent,
+                            memoryUsed = item.MemoryUsedBytes,
+                            memoryLimit = item.MemoryLimitBytes,
+                            started = item.StartedAt,
+                            created = item.CreatedAt
+                        }).ResponseAsText(false);
+                    continue;
+                }
 
                 // try three times...
                 // RetryTask.Retry(async () =>
@@ -49,8 +69,6 @@ internal class ContainerLogService
                         memory = item.MemoryPercent,
                         memoryUsed = item.MemoryUsedBytes,
                         memoryLimit = item.MemoryLimitBytes,
-                        uptime = item.UptimeSeconds
-
                     }).ResponseAsText(false);
             }
 
