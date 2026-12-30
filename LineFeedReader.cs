@@ -74,7 +74,7 @@ public class LineFeedReader
 
         EventSourceEvent? @event = null;
 
-        while((line = await s.ReadLineAsync())!= null)
+        while((line = await s.ReadLineAsync(token))!= null)
         {
             if (string.IsNullOrEmpty(line.Trim()))
             {

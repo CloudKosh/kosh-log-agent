@@ -70,7 +70,7 @@ internal class KoshCommandListener: IDisposable
         using var stream = response.Content.ReadAsStream();
         var s = new LineFeedReader(stream);
 
-        await foreach(var @event in s.ReadEvent())
+        await foreach(var @event in s.ReadEvent(token))
         {
             if(@event.Data == null)
             {
