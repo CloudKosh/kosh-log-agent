@@ -37,8 +37,8 @@ jobs:
           tags: |
             ghcr.io/cloudkosh/kosh-log-agent:latest
             ghcr.io/cloudkosh/kosh-log-agent:${{ github.ref_name }}
-          cache-from: type=gha,scope=kosh-log-agent
-          cache-to: type=gha,mode=max,scope=kosh-log-agent
+          # cache-from: type=gha,scope=kosh-log-agent
+          # cache-to: type=gha,mode=max,scope=kosh-log-agent
           labels: |
             org.opencontainers.image.title=Cloud Kosh Docker Log Agent
             org.opencontainers.image.description=This container uploads all docker container logs to cloud kosh server
