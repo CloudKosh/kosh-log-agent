@@ -34,33 +34,52 @@ internal class KoshCommandListener: IDisposable
     {
         await foreach(var cmd in Listen(token))
         {
-            switch(cmd.Type)
+            try
             {
-                case "restart-server":
-                    // we need to mark as atempted...
-                    cmd.Output = "attempted";
-                    await this.pushClient.Builder.Put("commands/").Body(cmd).ResponseAsText(false);
-                    await this.dockerService.RebootHostAsync();
-                    break;
-                case "restart-container":
-                    cmd.Output = "attempted";
-                    await this.pushClient.Builder.Put("commands/").Body(cmd).ResponseAsText(false);
-                    await this.dockerClient.Containers.RestartContainerAsync(cmd.ContainerID, new Docker.DotNet.Models.ContainerRestartParameters { });
-                    break;
+                switch (cmd.Type)
+                {
+                    case "restart-server":
+                        // we need to mark as atempted...
+                        cmd.Status = "started";
+                        await this.SaveCommand(cmd);
+                        await this.dockerService.RebootHostAsync();
+                        break;
+                    case "restart-container":
+                        cmd.Status = "started";
+                        await this.SaveCommand(cmd);
+                        await this.dockerClient.Containers.RestartContainerAsync(cmd.ContainerID, new Docker.DotNet.Models.ContainerRestartParameters { });
+                        break;
 
-                case "stop-container":
-                    cmd.Output = "attempted";
-                    await this.pushClient.Builder.Put("commands/").Body(cmd).ResponseAsText(false);
-                    await this.dockerClient.Containers.StopContainerAsync(cmd.ContainerID, new Docker.DotNet.Models.ContainerStopParameters { });
-                    break;
+                    case "stop-container":
+                        cmd.Status = "started";
+                        await this.SaveCommand(cmd);
+                        await this.dockerClient.Containers.StopContainerAsync(cmd.ContainerID, new Docker.DotNet.Models.ContainerStopParameters { });
+                        break;
 
-                case "start-container":
-                    cmd.Output = "attempted";
-                    await this.pushClient.Builder.Put("commands/").Body(cmd).ResponseAsText(false);
-                    await this.dockerClient.Containers.StartContainerAsync(cmd.ContainerID, new Docker.DotNet.Models.ContainerStartParameters { });
-                    break;
+                    case "start-container":
+                        cmd.Status = "started";
+                        await this.SaveCommand(cmd);
+                        await this.dockerClient.Containers.StartContainerAsync(cmd.ContainerID, new Docker.DotNet.Models.ContainerStartParameters { });
+                        break;
+                    default:
+                        throw new ArgumentException($"Invalid command {cmd.Type}");
+                }
+                cmd.Status = "completed";
+                await SaveCommand(cmd);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex);
+                cmd.Status = "failed";
+                cmd.Output = ex.ToString();
+                await this.SaveCommand(cmd);
             }
         }
+    }
+
+    private Task<string> SaveCommand(ServerCommand cmd)
+    {
+        return this.pushClient.Builder.Put("commands/").Body(cmd).ResponseAsText(false, true);
     }
 
     private async IAsyncEnumerable<ServerCommand> Listen(CancellationToken token)
@@ -118,4 +137,6 @@ public class ServerCommand
     [JsonPropertyName("output")]
     public string? Output { get; set; }
 
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
 }
