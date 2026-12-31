@@ -97,6 +97,8 @@ internal class KoshCommandListener: IDisposable
             }
             ServerCommand? command = null;
 
+            Console.WriteLine($"Received command {@event.Data}");
+
             try
             {
                 command = System.Text.Json.JsonSerializer.Deserialize<ServerCommand>(@event.Data);
