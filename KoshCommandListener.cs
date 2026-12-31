@@ -79,7 +79,8 @@ internal class KoshCommandListener: IDisposable
 
     private Task<string> SaveCommand(ServerCommand cmd)
     {
-        return this.pushClient.Builder.Put("commands/").Body(cmd).ResponseAsText(false, true);
+        Console.WriteLine($"CommandID: {cmd.CommandID}, Type: {cmd.Type}, Status: {cmd.Status}, Output: {cmd.Output}");
+        return this.pushClient.Builder.Put("commands/").Body(cmd).ResponseAsText(false);
     }
 
     private async IAsyncEnumerable<ServerCommand> Listen(CancellationToken token)
