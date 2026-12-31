@@ -69,6 +69,7 @@ public class LineFeedReader
 
         while((line = await s.ReadLineAsync(token))!= null)
         {
+            Console.WriteLine($"ES: {line}");
             if (line.Length == 0)
             {
                 if (@event != null)

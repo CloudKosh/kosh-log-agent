@@ -88,7 +88,7 @@ internal class KoshCommandListener: IDisposable
         using var response = await this.builder.Get("commands/").Response();
         using var stream = response.Content.ReadAsStream();
         var s = new LineFeedReader(stream);
-
+        Console.WriteLine($"{response.RequestMessage.Method} {response.RequestMessage.RequestUri}");
         await foreach(var @event in s.ReadEvent(token))
         {
             if(@event.Data == null || @event.Event == "ping")
