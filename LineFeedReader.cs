@@ -69,13 +69,13 @@ public class LineFeedReader
 
         while((line = await s.ReadLineAsync(token))!= null)
         {
-            if (string.IsNullOrEmpty(line.Trim()))
+            if (line.Length == 0)
             {
                 if (@event != null)
                 {
                     yield return @event;
+                    @event = null;
                 }
-                @event = null;
                 continue;
             }
             @event ??= new();

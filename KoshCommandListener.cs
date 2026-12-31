@@ -91,7 +91,7 @@ internal class KoshCommandListener: IDisposable
 
         await foreach(var @event in s.ReadEvent(token))
         {
-            if(@event.Data == null)
+            if(@event.Data == null || @event.Event == "ping")
             {
                 continue;
             }
