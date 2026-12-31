@@ -52,13 +52,6 @@ public class EventSourceEvent
     }
 }
 
-public static class EventSourceExtension
-{
-
-    public static 
-
-}
-
 public class LineFeedReader
 {
     private readonly Stream stream;
