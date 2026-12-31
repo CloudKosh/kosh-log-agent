@@ -99,7 +99,7 @@ public class RequestBuilder
     public async Task<HttpResponseMessage> Response(bool ensureSuccess = true)
     {
         var request = this.Build();
-        var response = await this.client.SendAsync(request);
+        var response = await this.client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         if (ensureSuccess && !response.IsSuccessStatusCode)
         {
             throw new Exception(response.StatusCode + "\n" + await response.Content.ReadAsStringAsync());
