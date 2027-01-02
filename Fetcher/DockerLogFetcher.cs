@@ -29,6 +29,15 @@ public readonly record struct DockerLogEntry(
     List<string> Lines
 );
 
+enum ContainerLifecycle
+{
+    Running,
+    RestartingOrStarting,
+    StoppedPermanently,
+    Unknown
+}
+
+
 public sealed class DockerLogFetcher
 {
     private readonly HttpClient client;
@@ -55,28 +64,44 @@ public sealed class DockerLogFetcher
         DateTimeOffset? startFrom = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        DateTimeOffset cursor = startFrom ?? DateTimeOffset.UtcNow;
-        var seenInCurrentSecond = new HashSet<(DateTimeOffset? Ts, DockerStreamType Stream, string Msg)>();
+        DateTimeOffset? cursor = startFrom;
+        var lastSecondCounts = new Dictionary<(DateTimeOffset? Ts, DockerStreamType Stream, string Msg), int>();
+        long? lastEmittedSecond = cursor?.ToUnixTimeSeconds();
+        bool hasConnectedOnce = false;
+        bool isReconnecting = false;
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            long sinceUnixSeconds = cursor.ToUnixTimeSeconds();
-            await using var lease = await FetchStreamAsync(containerID, sinceUnixSeconds, cancellationToken);
+            var lifecycle = await GetContainerLifecycleAsync(containerID, cancellationToken);
+            if (lifecycle == ContainerLifecycle.StoppedPermanently)
+                yield break;
+
+            if (lifecycle == ContainerLifecycle.RestartingOrStarting)
+            {
+                // Poll quickly while the container is restarting so we catch early startup logs
+                isReconnecting = true;
+                await DelaySafeAsync(TimeSpan.FromMilliseconds(250), cancellationToken);
+                continue;
+            }
+
+            bool isInitialLiveTail = !hasConnectedOnce && cursor is null;
+            long? sinceUnixSeconds = cursor?.ToUnixTimeSeconds();
+
+            await using var lease = await FetchStreamAsync(containerID, sinceUnixSeconds, isInitialLiveTail, cancellationToken);
 
             if (lease is null)
             {
                 if (cancellationToken.IsCancellationRequested)
                     yield break;
 
-                if (await IsContainerRunningAsync(containerID, cancellationToken) == false)
-                    yield break;
-
+                isReconnecting = true;
                 await DelaySafeAsync(_reconnectDelay, cancellationToken);
                 continue;
             }
 
+            hasConnectedOnce = true;
+            var overlapSeenCounts = new Dictionary<(DateTimeOffset? Ts, DockerStreamType Stream, string Msg), int>();
             IAsyncEnumerator<DockerLogEntry>? enumerator = null;
-            bool cleanEof = false;
 
             try
             {
@@ -100,39 +125,51 @@ public sealed class DockerLogFetcher
                     }
 
                     if (!hasNext)
-                    {
-                        cleanEof = true;
                         break;
-                    }
 
                     var entry = enumerator.Current;
+                    var unseenLines = new List<string>(entry.Lines.Count);
 
                     if (entry.Timestamp is { } ts)
                     {
                         long entrySecond = ts.ToUnixTimeSeconds();
 
-                        if (entrySecond < sinceUnixSeconds)
+                        if (isReconnecting && lastEmittedSecond is { } prevSec && entrySecond < prevSec)
                             continue;
 
-                        if (entrySecond > sinceUnixSeconds)
+                        if (lastEmittedSecond is null || entrySecond > lastEmittedSecond)
                         {
-                            sinceUnixSeconds = entrySecond;
-                            cursor = ts;
-                            seenInCurrentSecond.Clear();
+                            lastEmittedSecond = entrySecond;
+                            lastSecondCounts.Clear();
+                            isReconnecting = false;
                         }
-                        else if (ts > cursor)
-                        {
-                            cursor = ts;
-                        }
-                    }
 
-                    var unseenLines = new List<string>(entry.Lines.Count);
-                    foreach (var line in entry.Lines)
-                    {
-                        if (seenInCurrentSecond.Add((entry.Timestamp, entry.Stream, line)))
+                        if (cursor is null || ts > cursor)
+                            cursor = ts;
+
+                        foreach (var line in entry.Lines)
                         {
+                            var key = (entry.Timestamp, entry.Stream, line);
+
+                            if (isReconnecting && entrySecond == lastEmittedSecond)
+                            {
+                                overlapSeenCounts.TryGetValue(key, out int seenNow);
+                                seenNow++;
+                                overlapSeenCounts[key] = seenNow;
+
+                                lastSecondCounts.TryGetValue(key, out int alreadyEmitted);
+                                if (seenNow <= alreadyEmitted)
+                                    continue;
+                            }
+
+                            lastSecondCounts.TryGetValue(key, out int count);
+                            lastSecondCounts[key] = count + 1;
                             unseenLines.Add(line);
                         }
+                    }
+                    else
+                    {
+                        unseenLines.AddRange(entry.Lines);
                     }
 
                     if (unseenLines.Count == 0)
@@ -150,20 +187,23 @@ public sealed class DockerLogFetcher
                     await enumerator.DisposeAsync();
             }
 
-            if (cleanEof && await IsContainerRunningAsync(containerID, cancellationToken) != true)
-                yield break;
-
-            await DelaySafeAsync(_reconnectDelay, cancellationToken);
+            // Stream closed (either container stopped/restarted or transient socket drop).
+            // Loop around and check GetContainerLifecycleAsync instead of exiting immediately.
+            isReconnecting = true;
+            await DelaySafeAsync(TimeSpan.FromMilliseconds(250), cancellationToken);
         }
     }
 
+
     private async Task<HttpStreamLease?> FetchStreamAsync(
         string containerID,
-        long sinceUnixSeconds,
+        long? sinceUnixSeconds,
+        bool isInitialLiveTail,
         CancellationToken cancellationToken)
     {
+        string filter = isInitialLiveTail ? "tail=0" : $"since={sinceUnixSeconds}";
         string url = $"/containers/{containerID}/logs" +
-                     $"?stdout=true&stderr=true&timestamps=true&follow=true&since={sinceUnixSeconds}";
+                     $"?stdout=true&stderr=true&timestamps=true&follow=true&{filter}";
 
         HttpResponseMessage? response = null;
         try
@@ -183,6 +223,7 @@ public sealed class DockerLogFetcher
             return null;
         }
     }
+
 
     private async Task<bool?> IsContainerRunningAsync(string containerID, CancellationToken cancellationToken)
     {
@@ -204,6 +245,41 @@ public sealed class DockerLogFetcher
         }
     }
 
+    private async Task<ContainerLifecycle> GetContainerLifecycleAsync(
+    string containerID,
+    CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await client.GetAsync($"/containers/{containerID}/json", cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return ContainerLifecycle.StoppedPermanently;
+
+            if (!response.IsSuccessStatusCode)
+                return ContainerLifecycle.Unknown;
+
+            var inspect = await response.Content.ReadFromJsonAsync<ContainerInspectResponse>(cancellationToken);
+            if (inspect is null)
+                return ContainerLifecycle.Unknown;
+
+            if (inspect.State.Running)
+                return ContainerLifecycle.Running;
+
+            // Keep waiting if Docker is actively restarting it or has a restart policy configured
+            string policy = inspect.HostConfig?.RestartPolicy?.Name ?? "";
+            bool hasRestartPolicy = policy is "always" or "unless-stopped" or "on-failure";
+
+            if (inspect.State.Restarting || hasRestartPolicy)
+                return ContainerLifecycle.RestartingOrStarting;
+
+            return ContainerLifecycle.StoppedPermanently;
+        }
+        catch
+        {
+            return ContainerLifecycle.Unknown;
+        }
+    }
+
     private static async Task DelaySafeAsync(TimeSpan delay, CancellationToken cancellationToken)
     {
         try
@@ -216,11 +292,21 @@ public sealed class DockerLogFetcher
     }
 
     private sealed record ContainerInspectResponse(
-        [property: JsonPropertyName("State")] ContainerStateInfo State
+        [property: JsonPropertyName("State")] ContainerStateInfo State,
+        [property: JsonPropertyName("HostConfig")] ContainerHostConfig? HostConfig
     );
 
     private sealed record ContainerStateInfo(
-        [property: JsonPropertyName("Running")] bool Running
+        [property: JsonPropertyName("Running")] bool Running,
+        [property: JsonPropertyName("Restarting")] bool Restarting
+    );
+
+    private sealed record ContainerHostConfig(
+        [property: JsonPropertyName("RestartPolicy")] RestartPolicyInfo? RestartPolicy
+    );
+
+    private sealed record RestartPolicyInfo(
+        [property: JsonPropertyName("Name")] string? Name
     );
 
 }
